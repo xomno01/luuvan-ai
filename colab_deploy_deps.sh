@@ -37,11 +37,27 @@ if [ ! -d /root/.cache/ms-playwright ] || ! find /root/.cache/ms-playwright -max
   python3 -m playwright install-deps chromium
 fi
 
-# 3. Detect Ollama models directory without touching existing weights
-OLLAMA_MODELS_DIR="${OLLAMA_MODELS:-/root/.ollama/models}"
-if [ -d /content/ollama_models/blobs ] && [ ! -d /root/.ollama/models/blobs ]; then
-  OLLAMA_MODELS_DIR="/content/ollama_models"
+# 3. Detect Ollama models directory cleanly (use /dev/shm tmpfs on G4 235GB disk so 208GB DeepSeek fits on /)
+OLLAMA_MODELS_DIR="${OLLAMA_MODELS:-}"
+if [ -z "${OLLAMA_MODELS_DIR}" ]; then
+  if [ -d /dev/shm/ollama_models/blobs ]; then
+    OLLAMA_MODELS_DIR="/dev/shm/ollama_models"
+  elif [ -d /content/ollama_models/blobs ] && [ ! -d /root/.ollama/models/blobs ]; then
+    OLLAMA_MODELS_DIR="/content/ollama_models"
+  elif [ ! -d /mnt/local-scratch ] && [ ! -d /root/.ollama/models/blobs ]; then
+    ROOT_AVAIL_KB="$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}')"
+    SHM_AVAIL_KB="$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')"
+    if [ "${ROOT_AVAIL_KB:-0}" -lt 270000000 ] && [ "${SHM_AVAIL_KB:-0}" -ge 50000000 ]; then
+      OLLAMA_MODELS_DIR="/dev/shm/ollama_models"
+      mkdir -p "${OLLAMA_MODELS_DIR}"
+    else
+      OLLAMA_MODELS_DIR="/root/.ollama/models"
+    fi
+  else
+    OLLAMA_MODELS_DIR="/root/.ollama/models"
+  fi
 fi
+mkdir -p "${OLLAMA_MODELS_DIR}"
 
 # 4. Stop existing Ollama cleanly so new A100 env takes full effect
 pkill -x ollama || true

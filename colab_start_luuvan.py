@@ -17,7 +17,10 @@ import urllib.request
 PORT = 8790
 OLLAMA_HOST = "127.0.0.1:11434"
 OLLAMA_URL = f"http://{OLLAMA_HOST}"
-MODEL_NAME = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
+MODEL_NAME = (
+    os.environ.get("LUUVAN_QWEN_MODEL", "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL").strip()
+    or "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
+)
 
 # Tuned for NVIDIA A100-SXM4-80GB (synced with deploy_luuvan_deps.sh & watchdog_luuvan.py)
 OLLAMA_CONTEXT_LENGTH = "65536"
@@ -177,7 +180,17 @@ def ensure_ollama_ready(force_restart: bool = False) -> None:
     with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=5) as resp:
         if resp.status != 200:
             raise SystemExit(f"Ollama /api/tags HTTP {resp.status}")
-    print("OLLAMA_ALIVE", flush=True)
+        try:
+            tags_data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            installed = [str(m.get("name") or "") for m in (tags_data.get("models") or []) if m.get("name")]
+            global MODEL_NAME
+            if installed and MODEL_NAME not in installed:
+                alt = next((n for n in installed if "qwen4" in n.lower()), installed[0])
+                print(f"AUTO_DETECTED_QWEN_MODEL: {alt} (configured default {MODEL_NAME} absent)", flush=True)
+                MODEL_NAME = alt
+        except Exception:
+            pass
+    print(f"OLLAMA_ALIVE model={MODEL_NAME}", flush=True)
 
 
 def main() -> None:
@@ -214,18 +227,30 @@ def main() -> None:
     kill_matching("cloudflared tunnel")
 
     # Preserve all existing keys (especially LUUVAN_PAGES_URL & LUUVAN_ADMIN_TOKEN)
+    global MODEL_NAME
+    if not (os.environ.get("LUUVAN_QWEN_MODEL") or "").strip() and cfg.get("LUUVAN_QWEN_MODEL"):
+        MODEL_NAME = cfg["LUUVAN_QWEN_MODEL"].strip()
     api_key = cfg.get("LUUVAN_API_KEY") or ("lv-sk-" + secrets.token_urlsafe(24))
     cookie_secret = cfg.get("LUUVAN_COOKIE_SECRET") or secrets.token_hex(32)
     cfg["LUUVAN_API_KEY"] = api_key
     cfg["LUUVAN_COOKIE_SECRET"] = cookie_secret
     save_secret_env(ENV_FILE, cfg)
 
+    if cfg.get("OLLAMA_MODELS") and not os.environ.get("OLLAMA_MODELS"):
+        os.environ["OLLAMA_MODELS"] = cfg["OLLAMA_MODELS"]
     ensure_ollama_ready(force_restart=args.restart_ollama)
+    cfg["LUUVAN_QWEN_MODEL"] = MODEL_NAME
+    if os.environ.get("OLLAMA_MODELS"):
+        cfg["OLLAMA_MODELS"] = os.environ["OLLAMA_MODELS"]
+    save_secret_env(ENV_FILE, cfg)
 
     srv_log = open(SERVER_LOG, "wb")
     srv_env = os.environ.copy()
     srv_env["LUUVAN_API_KEY"] = api_key
     srv_env["LUUVAN_COOKIE_SECRET"] = cookie_secret
+    srv_env["LUUVAN_QWEN_MODEL"] = MODEL_NAME
+    if cfg.get("OLLAMA_MODELS") or os.environ.get("OLLAMA_MODELS"):
+        srv_env["OLLAMA_MODELS"] = os.environ.get("OLLAMA_MODELS") or cfg.get("OLLAMA_MODELS", "")
     srv_env["OLLAMA_CONTEXT_LENGTH"] = OLLAMA_CONTEXT_LENGTH
     srv_env["OLLAMA_NUM_PARALLEL"] = OLLAMA_NUM_PARALLEL
     srv_proc = subprocess.Popen(
@@ -356,6 +381,7 @@ def main() -> None:
         wd_res = subprocess.run(
             ["python3", "-u", str(WATCHDOG_SCRIPT), "--daemon"],
             cwd="/content",
+            env=srv_env,
             text=True,
             capture_output=True,
         )

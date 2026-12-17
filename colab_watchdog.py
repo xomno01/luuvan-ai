@@ -19,7 +19,10 @@ import urllib.request
 PORT = 8790
 OLLAMA_HOST = "127.0.0.1:11434"
 OLLAMA_URL = f"http://{OLLAMA_HOST}"
-MODEL_NAME = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
+MODEL_NAME = (
+    os.environ.get("LUUVAN_QWEN_MODEL", "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL").strip()
+    or "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
+)
 
 # A100 80 GB Max Power tuning defaults (synced with deploy_luuvan_deps.sh & start_luuvan.py)
 A100_OLLAMA_ENV = {
@@ -39,7 +42,7 @@ WATCHDOG_LOG = Path("/content/watchdog.log")
 HEARTBEAT_FILE = Path("/content/.luuvan_heartbeat")
 ENGINE_STATE_FILE = Path("/content/luuvan_data/active_engine.json")
 DEEPSEEK_HEALTH_URL = "http://127.0.0.1:11436/health"
-SWITCH_STALE_SEC = 360.0
+SWITCH_STALE_SEC = 600.0
 OLLAMA_LOG = Path("/content/ollama.log")
 SERVER_LOG = Path("/content/luuvan_server.log")
 CLOUDFLARED_LOG = Path("/content/cloudflared.log")
@@ -246,9 +249,41 @@ def _http_get_json(url: str, timeout: float = 5.0, headers: dict[str, str] | Non
 
 
 def _detect_models_dir() -> str:
+    env_dir = (os.environ.get("OLLAMA_MODELS") or "").strip()
+    if env_dir:
+        return env_dir
+    try:
+        cfg_dir = (load_secret_env(ENV_FILE).get("OLLAMA_MODELS") or "").strip()
+        if cfg_dir:
+            return cfg_dir
+    except Exception:
+        pass
+    if Path("/dev/shm/ollama_models/blobs").is_dir():
+        return "/dev/shm/ollama_models"
     if Path("/content/ollama_models/blobs").is_dir() and not Path("/root/.ollama/models/blobs").is_dir():
         return "/content/ollama_models"
-    return os.environ.get("OLLAMA_MODELS") or "/root/.ollama/models"
+    return "/root/.ollama/models"
+
+
+def _resolve_qwen_model_name() -> str:
+    env_m = (os.environ.get("LUUVAN_QWEN_MODEL") or "").strip()
+    if env_m:
+        return env_m
+    try:
+        cfg_m = (load_secret_env(ENV_FILE).get("LUUVAN_QWEN_MODEL") or "").strip()
+        if cfg_m:
+            return cfg_m
+    except Exception:
+        pass
+    try:
+        st, data = _http_get_json(f"{OLLAMA_URL}/api/tags", timeout=2.0)
+        if st == 200:
+            names = [str(m.get("name") or "") for m in (data.get("models") or []) if m.get("name")]
+            if names and MODEL_NAME not in names:
+                return next((n for n in names if "qwen4" in n.lower()), names[0])
+    except Exception:
+        pass
+    return MODEL_NAME
 
 
 def _probe_deepseek_health(timeout: float = 3.0) -> bool:
@@ -289,9 +324,10 @@ def _read_engine_mode() -> tuple[str, str]:
 def warm_qwen4() -> bool:
     """Pre-warm Qwen 4 at tuned context length with keep_alive=-1 so it stays pinned in VRAM."""
     num_ctx = int(A100_OLLAMA_ENV["OLLAMA_CONTEXT_LENGTH"])
+    model_name = _resolve_qwen_model_name()
     payload = json.dumps(
         {
-            "model": MODEL_NAME,
+            "model": model_name,
             "messages": [{"role": "user", "content": "ping"}],
             "stream": False,
             "think": False,
@@ -410,6 +446,8 @@ def ensure_server() -> bool:
     env["LUUVAN_API_KEY"] = api_key
     if cookie_secret:
         env["LUUVAN_COOKIE_SECRET"] = cookie_secret
+    env["LUUVAN_QWEN_MODEL"] = _resolve_qwen_model_name()
+    env["OLLAMA_MODELS"] = _detect_models_dir()
     env["OLLAMA_CONTEXT_LENGTH"] = A100_OLLAMA_ENV["OLLAMA_CONTEXT_LENGTH"]
     env["OLLAMA_NUM_PARALLEL"] = A100_OLLAMA_ENV["OLLAMA_NUM_PARALLEL"]
 
@@ -599,17 +637,18 @@ def do_keepalive_heartbeat(active_url: str, ollama_ok: bool, server_ok: bool) ->
     else:
         try:
             status, data = _http_get_json(f"{OLLAMA_URL}/api/ps", timeout=5.0)
+            active_qwen = _resolve_qwen_model_name()
             if status == 200:
                 models = data.get("models") or []
                 for m in models:
-                    if MODEL_NAME.split(":")[0].lower() in str(m.get("name", "")).lower():
+                    if active_qwen.split(":")[0].lower() in str(m.get("name", "")).lower():
                         model_loaded = True
                         size_vram = m.get("size_vram", 0)
                         size = m.get("size", 1) or 1
                         model_processor = f"{int(round(100 * size_vram / size))}% GPU"
                         break
                 if ollama_ok and not model_loaded:
-                    log_event("model_unloaded_rewarming", level="WARN", model=MODEL_NAME)
+                    log_event("model_unloaded_rewarming", level="WARN", model=active_qwen)
                     model_loaded = warm_qwen4()
         except Exception as exc:
             log_event("keepalive_ps_failed", level="WARN", error=str(exc))

@@ -12,9 +12,13 @@ import tarfile
 import urllib.request
 
 DEEPSEEK_REPO = "AtomicChat/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF"
-DEEPSEEK_PATTERN = "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-*-of-00007.gguf"
-QWEN_MODEL = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
+DEEPSEEK_SUBDIR = "IQ2_XXS-Engram-Q3_K"
+DEEPSEEK_PREFIX = "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K"
+DEEPSEEK_PATTERN = f"{DEEPSEEK_PREFIX}-*-of-00007.gguf"
+QWEN_MODEL_FULL = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
+QWEN_MODEL_G4 = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q4_K_XL"
 LLAMA_TAG = "b13414"
+ENV_FILE = Path("/content/luuvan_secret.env")
 
 
 def _run(cmd: list[str] | str, *, shell: bool = False, env: dict | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -31,28 +35,108 @@ def _pick_storage_base() -> Path:
     return Path("/content")
 
 
-def ensure_ollama_and_deps() -> None:
+def _resolve_qwen_profile() -> tuple[str, str]:
+    """Select Qwen 4 quant + Ollama models dir (use /dev/shm on G4 235GB disk so 208GB DeepSeek fits)."""
+    env_model = (os.environ.get("LUUVAN_QWEN_MODEL") or "").strip()
+    env_dir = (os.environ.get("OLLAMA_MODELS") or "").strip()
+    if env_model and env_dir:
+        return env_model, env_dir
+
+    root_free_gib = shutil.disk_usage("/").free / (1024**3)
+    has_nvme = Path("/mnt/local-scratch").is_dir()
+    shm_free_gib = (shutil.disk_usage("/dev/shm").free / (1024**3)) if Path("/dev/shm").is_dir() else 0.0
+    if not has_nvme and root_free_gib < 260 and shm_free_gib >= 48:
+        return env_model or QWEN_MODEL_G4, env_dir or "/dev/shm/ollama_models"
+    return env_model or QWEN_MODEL_FULL, env_dir or "/root/.ollama/models"
+
+
+def _sync_runtime_env_file(qwen_model: str, ollama_models_dir: str) -> None:
+    if not ENV_FILE.is_file():
+        return
+    pairs: dict[str, str] = {}
+    for line in ENV_FILE.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        pairs[k.strip()] = v.strip()
+    pairs["LUUVAN_QWEN_MODEL"] = qwen_model
+    pairs["OLLAMA_MODELS"] = ollama_models_dir
+    ENV_FILE.write_text("\n".join(f"{k}={v}" for k, v in pairs.items() if v) + "\n", encoding="utf-8")
+    os.chmod(ENV_FILE, 0o600)
+
+
+def ensure_ollama_and_deps(qwen_model: str, ollama_models_dir: str) -> None:
+    Path(ollama_models_dir).mkdir(parents=True, exist_ok=True)
     if not Path("/usr/local/bin/ollama").is_file():
+        if not shutil.which("zstd") and shutil.which("apt-get"):
+            _run("DEBIAN_FRONTEND=noninteractive apt-get update -qq && apt-get install -y -qq zstd pciutils >/dev/null", shell=True)
         _run("curl -fsSL https://ollama.com/install.sh | sh", shell=True)
     deploy_sh = Path("/content/deploy_luuvan_deps.sh")
-    if not deploy_sh.is_file() and Path("/content/luuvan-ai/colab_deploy_deps.sh").is_file():
-        shutil.copy2("/content/luuvan-ai/colab_deploy_deps.sh", deploy_sh)
-    if deploy_sh.is_file():
-        _run(["bash", str(deploy_sh)])
+    src_sh = Path("/content/luuvan-ai/colab_deploy_deps.sh")
+    if src_sh.is_file():
+        raw_sh = src_sh.read_bytes().replace(b"\r\n", b"\n")
+        deploy_sh.write_bytes(raw_sh)
+        deploy_sh.chmod(0o755)
+    elif deploy_sh.is_file():
+        deploy_sh.write_bytes(deploy_sh.read_bytes().replace(b"\r\n", b"\n"))
+        deploy_sh.chmod(0o755)
 
-    # Ensure Qwen 4 35B UD-Q8_K_XL is pulled
+    env = os.environ.copy()
+    env["OLLAMA_MODELS"] = ollama_models_dir
+    env["LUUVAN_QWEN_MODEL"] = qwen_model
+    if deploy_sh.is_file():
+        _run(["bash", str(deploy_sh)], env=env)
+
     tags = json.loads(urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=10).read().decode("utf-8"))
     have = {str(m.get("name") or "") for m in (tags.get("models") or [])}
-    if QWEN_MODEL not in have:
-        _run(["/usr/local/bin/ollama", "pull", QWEN_MODEL])
+    if qwen_model not in have:
+        _run(["/usr/local/bin/ollama", "pull", qwen_model], env=env)
     else:
-        print(f"OLLAMA_MODEL_PRESENT: {QWEN_MODEL}", flush=True)
+        print(f"OLLAMA_MODEL_PRESENT: {qwen_model}", flush=True)
+
+
+def _extract_release_tarball(arc_path: Path, dest_dir: Path, fallback_subdir: str) -> None:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(arc_path, "r:gz") as tf:
+        top_levels = {
+            seg for m in tf.getmembers()
+            if (clean := m.name.lstrip("./")) and (seg := clean.split("/", 1)[0])
+        }
+        has_single_dir = len(top_levels) == 1 and any(
+            "/" in m.name.lstrip("./") for m in tf.getmembers()
+        )
+        out_dir = dest_dir if has_single_dir else (dest_dir / fallback_subdir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            tf.extractall(out_dir, filter="data")
+        except TypeError:
+            tf.extractall(out_dir)
+        if has_single_dir:
+            actual_top = next(iter(top_levels))
+            expected_path = dest_dir / fallback_subdir
+            actual_path = dest_dir / actual_top
+            if actual_top != fallback_subdir and actual_path.is_dir() and not expected_path.exists():
+                expected_path.symlink_to(actual_path)
 
 
 def ensure_llama_cpp(base: Path) -> Path:
     target_dir = base / "llama-cpp"
-    bin_path = target_dir / f"llama-{LLAMA_TAG}" / "llama-server"
-    if bin_path.is_file():
+    bin_subdir = f"llama-{LLAMA_TAG}"
+    cudart_subdir = f"cudart-llama-{LLAMA_TAG}-bin-ubuntu-cuda-12.8-x64"
+    bin_path = target_dir / bin_subdir / "llama-server"
+    cudart_dir = target_dir / cudart_subdir
+
+    def _smoke_test(svr: Path, cu_dir: Path) -> bool:
+        if not svr.is_file():
+            return False
+        env = os.environ.copy()
+        libs = f"{cu_dir}:{svr.parent}" if cu_dir.is_dir() else str(svr.parent)
+        env["LD_LIBRARY_PATH"] = f"{libs}:{env.get('LD_LIBRARY_PATH', '')}".strip(":")
+        r = subprocess.run([str(svr), "--version"], env=env, capture_output=True, text=True)
+        return r.returncode == 0
+
+    if _smoke_test(bin_path, cudart_dir):
         print(f"LLAMA_CPP_PRESENT: {bin_path}", flush=True)
         return bin_path
 
@@ -62,51 +146,106 @@ def ensure_llama_cpp(base: Path) -> Path:
     release = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8"))
     assets = {str(a.get("name") or ""): str(a.get("browser_download_url") or "") for a in (release.get("assets") or [])}
 
-    wanted_bins = [
-        name for name in assets
-        if ("ubuntu-x64" in name or "ubuntu" in name) and f"llama-{LLAMA_TAG}" in name and name.endswith(".tar.gz")
-    ]
-    wanted_cuda = [
-        name for name in assets
-        if "cudart-llama-" in name and "cuda-12.8" in name and "ubuntu" in name and name.endswith(".tar.gz")
-    ]
-    if not wanted_bins:
-        raise RuntimeError(f"Could not find Linux binary tarball in llama.cpp {LLAMA_TAG} release assets.")
+    bin_name = f"llama-{LLAMA_TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz"
+    if bin_name not in assets:
+        bin_name = next((n for n in assets if "bin-ubuntu-cuda-12.8-x64.tar.gz" in n and n.startswith("llama-")), "")
+    cudart_name = f"cudart-llama-{LLAMA_TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz"
+    if cudart_name not in assets:
+        cudart_name = next((n for n in assets if n.startswith("cudart-llama-") and "ubuntu-cuda-12.8-x64.tar.gz" in n), "")
+    if not bin_name or not cudart_name:
+        raise RuntimeError(f"Could not find CUDA 12.8 x64 assets in llama.cpp {LLAMA_TAG}: bin={bin_name!r}, cudart={cudart_name!r}")
 
-    for asset_name in wanted_bins[:1] + wanted_cuda[:1]:
+    for asset_name, sub_hint in ((bin_name, bin_subdir), (cudart_name, cudart_subdir)):
         arc_path = target_dir / asset_name
         if not arc_path.is_file():
+            print(f"DOWNLOADING_ASSET: {asset_name}", flush=True)
             urllib.request.urlretrieve(assets[asset_name], str(arc_path))
-        with tarfile.open(arc_path, "r:gz") as tf:
-            tf.extractall(target_dir)
+        _extract_release_tarball(arc_path, target_dir, sub_hint)
+
     if not bin_path.is_file():
         found = list(target_dir.rglob("llama-server"))
         if not found:
-            raise RuntimeError(f"llama-server missing after extracting {wanted_bins}")
+            raise RuntimeError(f"llama-server missing after extracting {bin_name}")
         bin_path = found[0]
     bin_path.chmod(0o755)
+    if not _smoke_test(bin_path, cudart_dir):
+        raise RuntimeError(f"llama-server --version failed with LD_LIBRARY_PATH={cudart_dir}:{bin_path.parent}")
     print(f"LLAMA_CPP_READY: {bin_path}", flush=True)
     return bin_path
+
+
+def _fetch_expected_shard_sizes() -> dict[str, int]:
+    """Fetch exact per-shard byte sizes from HuggingFace API (shard 1 is only 5.78 MB metadata)."""
+    api_url = f"https://huggingface.co/api/models/{DEEPSEEK_REPO}?blobs=true"
+    req = urllib.request.Request(api_url, headers={"User-Agent": "LuuVanAI-Bootstrap/1.0"})
+    try:
+        data = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8"))
+        sizes: dict[str, int] = {}
+        for item in data.get("siblings") or []:
+            rfn = str(item.get("rfilename") or "")
+            if rfn.startswith(f"{DEEPSEEK_SUBDIR}/") and rfn.endswith(".gguf"):
+                sizes[Path(rfn).name] = int(item.get("size") or 0)
+        return sizes
+    except Exception:
+        return {}
 
 
 def ensure_deepseek_shards(base: Path) -> Path:
     ds_dir = base / "deepseek-v41"
     ds_dir.mkdir(parents=True, exist_ok=True)
-    existing = sorted(ds_dir.glob(DEEPSEEK_PATTERN))
+    expected_sizes = _fetch_expected_shard_sizes()
+
+    def _shard_ok(fp: Path, fname: str) -> bool:
+        if not fp.is_file():
+            return False
+        exp = expected_sizes.get(fname, 0)
+        return fp.stat().st_size == exp if exp > 0 else fp.stat().st_size > 1_000_000
+
+    existing = [
+        ds_dir / f"{DEEPSEEK_PREFIX}-{i:05d}-of-00007.gguf"
+        for i in range(1, 8)
+        if _shard_ok(ds_dir / f"{DEEPSEEK_PREFIX}-{i:05d}-of-00007.gguf", f"{DEEPSEEK_PREFIX}-{i:05d}-of-00007.gguf")
+    ]
     if len(existing) >= 7:
         print(f"DEEPSEEK_SHARDS_PRESENT: {len(existing)} files in {ds_dir}", flush=True)
         return ds_dir
 
     _run(["python3", "-m", "pip", "install", "-q", "--upgrade", "huggingface_hub", "hf_transfer"])
     env = os.environ.copy()
+    env["HF_XET_HIGH_PERFORMANCE"] = "1"
     env["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
-    dl_code = (
-        "import os; os.environ['HF_HUB_ENABLE_HF_TRANSFER']='1'; "
-        "from huggingface_hub import snapshot_download; "
-        f"snapshot_download(repo_id={DEEPSEEK_REPO!r}, local_dir={str(ds_dir)!r}, "
-        f"allow_patterns=[{DEEPSEEK_PATTERN!r}])"
-    )
-    _run(["python3", "-c", dl_code], env=env)
+    if Path("/dev/shm").is_dir() and (shutil.disk_usage("/dev/shm").free / (1024**3)) >= 8:
+        xet_dir = Path("/dev/shm/xet_cache")
+        xet_dir.mkdir(parents=True, exist_ok=True)
+        env["HF_XET_CACHE"] = str(xet_dir)
+        env["HF_XET_CHUNK_CACHE_SIZE_BYTES"] = "2147483648"
+
+    for idx in range(1, 8):
+        fname = f"{DEEPSEEK_PREFIX}-{idx:05d}-of-00007.gguf"
+        final_fp = ds_dir / fname
+        if _shard_ok(final_fp, fname):
+            sz_gb = final_fp.stat().st_size / (1024**3)
+            print(f"SHARD_PRESENT {idx}/7: {fname} ({sz_gb:.3f} GiB)", flush=True)
+            continue
+        hf_rel = f"{DEEPSEEK_SUBDIR}/{fname}"
+        exp_sz = expected_sizes.get(fname, 0)
+        print(f"DOWNLOADING_SHARD {idx}/7: {fname} (expected={exp_sz/(1024**3):.3f} GiB)...", flush=True)
+        dl_code = (
+            "from huggingface_hub import hf_hub_download; "
+            f"p = hf_hub_download(repo_id={DEEPSEEK_REPO!r}, filename={hf_rel!r}, local_dir={str(ds_dir)!r}); "
+            "print('DL_OK:', p, flush=True)"
+        )
+        _run(["python3", "-c", dl_code], env=env)
+        nested_fp = ds_dir / DEEPSEEK_SUBDIR / fname
+        if nested_fp.is_file() and (not final_fp.is_file() or not _shard_ok(final_fp, fname)):
+            os.replace(nested_fp, final_fp)
+        if not _shard_ok(final_fp, fname):
+            actual = final_fp.stat().st_size if final_fp.is_file() else -1
+            raise RuntimeError(f"Shard {idx}/7 missing or size mismatch: actual={actual} expected={exp_sz} at {final_fp}")
+        sz_gb = final_fp.stat().st_size / (1024**3)
+        free_gb = shutil.disk_usage(ds_dir).free / (1024**3)
+        print(f"SHARD_READY {idx}/7: {fname} ({sz_gb:.3f} GiB), disk_free={free_gb:.1f} GiB", flush=True)
+
     shards = sorted(ds_dir.glob(DEEPSEEK_PATTERN))
     if len(shards) < 7:
         raise RuntimeError(f"Expected 7 DeepSeek shards in {ds_dir}, got {len(shards)}")
@@ -121,10 +260,15 @@ def main() -> int:
     args = parser.parse_args()
 
     base = _pick_storage_base()
+    qwen_model, ollama_models_dir = _resolve_qwen_profile()
     free_gb = shutil.disk_usage(base).free / (1024**3)
-    print(f"STORAGE_BASE={base} (free={free_gb:.1f} GB)", flush=True)
+    print(f"STORAGE_BASE={base} (free={free_gb:.1f} GiB), QWEN={qwen_model}, OLLAMA_MODELS={ollama_models_dir}", flush=True)
 
-    ensure_ollama_and_deps()
+    _sync_runtime_env_file(qwen_model, ollama_models_dir)
+    os.environ["LUUVAN_QWEN_MODEL"] = qwen_model
+    os.environ["OLLAMA_MODELS"] = ollama_models_dir
+
+    ensure_ollama_and_deps(qwen_model, ollama_models_dir)
     if not args.skip_deepseek:
         ensure_llama_cpp(base)
         ensure_deepseek_shards(base)
@@ -132,7 +276,10 @@ def main() -> int:
     if args.start:
         start_py = Path("/content/luuvan-ai/colab_start_luuvan.py")
         if start_py.is_file():
-            _run(["python3", str(start_py)])
+            env = os.environ.copy()
+            env["LUUVAN_QWEN_MODEL"] = qwen_model
+            env["OLLAMA_MODELS"] = ollama_models_dir
+            _run(["python3", str(start_py)], env=env)
 
     print("G4_BOOTSTRAP_DONE", flush=True)
     return 0

@@ -28,8 +28,11 @@ DEEPSEEK_LOG = Path(
     or ("/mnt/local-scratch/ds41_server.log" if Path("/mnt/local-scratch").is_dir() else "/content/ds41_server.log")
 )
 DEEPSEEK_CTX = str(os.environ.get("LUUVAN_DEEPSEEK_CTX", "24576") or "24576")
-DEFAULT_QWEN_MODEL = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
-SWITCH_STALE_SEC = 360.0
+DEFAULT_QWEN_MODEL = (
+    os.environ.get("LUUVAN_QWEN_MODEL", "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL").strip()
+    or "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
+)
+SWITCH_STALE_SEC = 600.0
 
 _STATE_LOCK = threading.Lock()
 _HW_LOCK = threading.Lock()
@@ -165,10 +168,10 @@ def detect_hardware_profile(
 
     if vram_mb >= 90000:
         tier = "g4_96gb"
-        ncmoe_def, cache_def, share_def, ctx_def, ubatch_def = 10, 6144, "0.25", 24576, 1024
+        ncmoe_def, cache_def, share_def, ctx_def, ubatch_def = 15, 4096, "0.25", 24576, 1024
     elif vram_mb >= 76000:
         tier = "a100_80gb"
-        ncmoe_def, cache_def, share_def, ctx_def, ubatch_def = 17, 4096, "0.25", 16384, 1024
+        ncmoe_def, cache_def, share_def, ctx_def, ubatch_def = 19, 4096, "0.25", 16384, 1024
     else:
         tier = "fallback_gpu"
         ncmoe_def, cache_def, share_def, ctx_def, ubatch_def = 34, 2048, "0.35", 8192, 512
@@ -181,7 +184,7 @@ def detect_hardware_profile(
     batch = int(os.environ.get("LUUVAN_DEEPSEEK_BATCH", "2048") or 2048)
     ubatch = int(os.environ.get("LUUVAN_DEEPSEEK_UBATCH", str(ubatch_def)) or ubatch_def)
     threads = int(os.environ.get("LUUVAN_DEEPSEEK_THREADS", str(max(2, phys_cores))) or max(2, phys_cores))
-    tb_default = min(max(threads, logical_cores), 16)
+    tb_default = min(logical_cores, max(threads, 24))
     threads_batch = int(os.environ.get("LUUVAN_DEEPSEEK_THREADS_BATCH", str(tb_default)) or tb_default)
 
     prof = {
@@ -577,7 +580,7 @@ def _run_switch_to_deepseek(ollama_host: str, ollama_port: int, qwen_model: str)
             )
 
         t0 = time.monotonic()
-        max_wait = 240.0
+        max_wait = 540.0
         while time.monotonic() - t0 < max_wait:
             rc = proc.poll()
             if rc is not None:
@@ -603,16 +606,27 @@ def _run_switch_to_deepseek(ollama_host: str, ollama_port: int, qwen_model: str)
                 return
             elapsed = time.monotonic() - t0
             vram = _read_vram_used_mb() or 0
-            pct = min(94, 25 + int(elapsed * 68 / 170))
-            phase_msg = (
-                f"Đang nạp trọng số DeepSeek-V4.1 vào {gpu_short} ({vram / 1024:.1f} GB VRAM, {int(elapsed)}s)..."
-                if vram > 3000
-                else f"Đang ánh xạ 7 mảnh Engram vào RAM/NVMe ({int(elapsed)}s)..."
-            )
+            io_gib = 0.0
+            try:
+                io_p = Path(f"/proc/{proc.pid}/io")
+                if io_p.is_file():
+                    for io_ln in io_p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                        if io_ln.startswith("read_bytes:"):
+                            io_gib = int(io_ln.split(":", 1)[1].strip()) / (1024**3)
+                            break
+            except Exception:
+                pass
+            pct = min(94, 25 + int(max(elapsed / 320.0, io_gib / 95.0) * 68))
+            if vram > 3000:
+                phase_msg = f"Đang nạp trọng số DeepSeek-V4.1 vào {gpu_short} ({vram / 1024:.1f} GB VRAM, {int(elapsed)}s)..."
+            elif io_gib > 0.2:
+                phase_msg = f"Đang ánh xạ 7 mảnh Engram vào RAM/GPU ({io_gib:.1f} GiB, {int(elapsed)}s)..."
+            else:
+                phase_msg = f"Đang ánh xạ 7 mảnh Engram vào RAM/NVMe ({int(elapsed)}s)..."
             _write_engine_state({"phase": phase_msg, "progress_pct": pct}, qwen_model)
             time.sleep(2.5)
 
-        raise TimeoutError("DeepSeek-V4.1 mất quá 240 giây để khởi động.")
+        raise TimeoutError("DeepSeek-V4.1 mất quá 540 giây để khởi động.")
     except Exception as exc:
         _stop_deepseek_server()
         # Recover Qwen 4 automatically so the user is never left stranded without an LLM

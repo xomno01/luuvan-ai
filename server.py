@@ -51,7 +51,10 @@ MAX_CHAT_BODY_BYTES = 16 * 1024 * 1024
 MAX_UPLOAD_BODY_BYTES = 20 * 1024 * 1024
 COOKIE_NAME = "luuvan_session"
 COOKIE_TTL_SEC = 7 * 24 * 3600
-DEFAULT_MODEL = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
+DEFAULT_MODEL = (
+    os.environ.get("LUUVAN_QWEN_MODEL", "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL").strip()
+    or "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
+)
 DEFAULT_NUM_CTX = 65536
 MIN_NUM_CTX = 2048
 MAX_NUM_CTX = 131072
