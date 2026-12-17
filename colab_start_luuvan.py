@@ -10,6 +10,7 @@ import re
 import secrets
 import signal
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -205,6 +206,17 @@ def main() -> None:
         action="store_true",
         help="Also restart Ollama using /content/deploy_luuvan_deps.sh with A100 tuning.",
     )
+    parser.add_argument(
+        "--keep-tunnel",
+        action="store_true",
+        help="Reuse already-running cloudflared tunnel if alive and reachable.",
+    )
+    parser.add_argument(
+        "--engine",
+        choices=("auto", "deepseek", "ollama"),
+        default="auto",
+        help="Preferred default engine to preload on startup (default: auto).",
+    )
     args = parser.parse_args()
 
     cfg = load_secret_env(ENV_FILE)
@@ -221,10 +233,25 @@ def main() -> None:
         print("PAGES_REGISTER_OK", json.dumps(res, ensure_ascii=False), flush=True)
         return
 
-    # Pause any existing watchdog so it does not race during planned reload
+    app_dir_str = "/content/luuvan-ai"
+    if app_dir_str not in sys.path:
+        sys.path.insert(0, app_dir_str)
+    import engine_manager
+
+    # Pause any existing watchdog and server.py (NEVER touch running llama-server!)
     kill_matching("watchdog_luuvan.py")
     kill_matching("/content/luuvan-ai/server.py")
-    kill_matching("cloudflared tunnel")
+
+    keep_existing_cf = False
+    existing_url = ""
+    if args.keep_tunnel:
+        cf_probe = subprocess.run(["pgrep", "-f", "cloudflared tunnel"], capture_output=True, text=True)
+        existing_url = find_live_tunnel_url(CLOUDFLARED_LOG)
+        if cf_probe.stdout.strip() and existing_url:
+            keep_existing_cf = True
+            print(f"KEEPING_LIVE_CLOUDFLARED_TUNNEL url={existing_url}", flush=True)
+    if not keep_existing_cf:
+        kill_matching("cloudflared tunnel")
 
     # Preserve all existing keys (especially LUUVAN_PAGES_URL & LUUVAN_ADMIN_TOKEN)
     global MODEL_NAME
@@ -234,6 +261,20 @@ def main() -> None:
     cookie_secret = cfg.get("LUUVAN_COOKIE_SECRET") or secrets.token_hex(32)
     cfg["LUUVAN_API_KEY"] = api_key
     cfg["LUUVAN_COOKIE_SECRET"] = cookie_secret
+
+    ds_avail = engine_manager.is_deepseek_available()
+    ds_healthy_now = engine_manager.is_deepseek_healthy(timeout=1.5) if ds_avail else False
+    if args.engine == "ollama":
+        default_engine = "ollama"
+    elif args.engine == "deepseek":
+        default_engine = "deepseek" if (ds_avail or ds_healthy_now) else "ollama"
+    elif ds_avail or ds_healthy_now:
+        default_engine = "ollama" if cfg.get("LUUVAN_DEFAULT_ENGINE") == "ollama" and not ds_healthy_now else "deepseek"
+    else:
+        default_engine = "ollama"
+
+    cfg["LUUVAN_DEFAULT_ENGINE"] = default_engine
+    os.environ["LUUVAN_DEFAULT_ENGINE"] = default_engine
     save_secret_env(ENV_FILE, cfg)
 
     if cfg.get("OLLAMA_MODELS") and not os.environ.get("OLLAMA_MODELS"):
@@ -249,6 +290,7 @@ def main() -> None:
     srv_env["LUUVAN_API_KEY"] = api_key
     srv_env["LUUVAN_COOKIE_SECRET"] = cookie_secret
     srv_env["LUUVAN_QWEN_MODEL"] = MODEL_NAME
+    srv_env["LUUVAN_DEFAULT_ENGINE"] = default_engine
     if cfg.get("OLLAMA_MODELS") or os.environ.get("OLLAMA_MODELS"):
         srv_env["OLLAMA_MODELS"] = os.environ.get("OLLAMA_MODELS") or cfg.get("OLLAMA_MODELS", "")
     srv_env["OLLAMA_CONTEXT_LENGTH"] = OLLAMA_CONTEXT_LENGTH
@@ -279,27 +321,30 @@ def main() -> None:
     )
     srv_log.close()
 
-    # Truncate cloudflared.log in-place (no file deletion)
-    cf_log = open(CLOUDFLARED_LOG, "wb")
-    cf_proc = subprocess.Popen(
-        [
-            "/usr/local/bin/cloudflared",
-            "tunnel",
-            "--no-autoupdate",
-            "--url",
-            f"http://127.0.0.1:{PORT}",
-        ],
-        cwd="/content",
-        stdin=subprocess.DEVNULL,
-        stdout=cf_log,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-        close_fds=True,
-    )
-    cf_log.close()
+    cf_pid = 0
+    if not keep_existing_cf:
+        # Truncate cloudflared.log in-place (no file deletion)
+        cf_log = open(CLOUDFLARED_LOG, "wb")
+        cf_proc = subprocess.Popen(
+            [
+                "/usr/local/bin/cloudflared",
+                "tunnel",
+                "--no-autoupdate",
+                "--url",
+                f"http://127.0.0.1:{PORT}",
+            ],
+            cwd="/content",
+            stdin=subprocess.DEVNULL,
+            stdout=cf_log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            close_fds=True,
+        )
+        cf_log.close()
+        cf_pid = cf_proc.pid
 
     auth_ok = False
-    public_url = ""
+    public_url = existing_url if keep_existing_cf else ""
     for _ in range(45):
         if not auth_ok:
             try:
@@ -329,7 +374,7 @@ def main() -> None:
             + CLOUDFLARED_LOG.read_text(encoding="utf-8", errors="replace")
         )
 
-    print(f"SRV_PID={srv_proc.pid} CF_PID={cf_proc.pid}", flush=True)
+    print(f"SRV_PID={srv_proc.pid} CF_PID={cf_pid or 'kept'} DEFAULT_ENGINE={default_engine}", flush=True)
 
     # Wait briefly for trycloudflare DNS edge propagation before registering
     for _ in range(10):
@@ -354,27 +399,36 @@ def main() -> None:
     else:
         print("PAGES_REGISTER_SKIPPED (LUUVAN_PAGES_URL or LUUVAN_ADMIN_TOKEN unset)", flush=True)
 
-    print(f"WARMING_UP_QWEN4 ctx={OLLAMA_CONTEXT_LENGTH} keep_alive=-1...", flush=True)
-    req = urllib.request.Request(
-        f"{OLLAMA_URL}/api/chat",
-        data=json.dumps(
-            {
-                "model": MODEL_NAME,
-                "messages": [{"role": "user", "content": "ping"}],
-                "stream": False,
-                "think": False,
-                "keep_alive": -1,
-                "options": {"num_ctx": int(OLLAMA_CONTEXT_LENGTH), "num_predict": 8},
-            }
-        ).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
-        method="POST",
-    )
-    t0 = time.time()
-    with urllib.request.urlopen(req, timeout=240) as wr:
-        wdata = json.loads(wr.read().decode("utf-8"))
-    dt = time.time() - t0
-    print(f"WARMUP_OK sec={dt:.2f} eval_count={wdata.get('eval_count')}", flush=True)
+    if default_engine == "deepseek":
+        if engine_manager.is_deepseek_healthy(timeout=2.0):
+            print("DEEPSEEK_ALREADY_HOT_PRESERVED", flush=True)
+            engine_manager.ensure_deepseek_running("127.0.0.1", 11434, MODEL_NAME, warmup=False)
+        else:
+            print("PRELOADING_DEEPSEEK_DEFAULT (skipping Qwen 4 warmup)...", flush=True)
+            ds_res = engine_manager.ensure_deepseek_running("127.0.0.1", 11434, MODEL_NAME, warmup=True)
+            print("PRELOAD_DEEPSEEK_RESULT", json.dumps(ds_res, ensure_ascii=False), flush=True)
+    else:
+        print(f"WARMING_UP_QWEN4 ctx={OLLAMA_CONTEXT_LENGTH} keep_alive=-1...", flush=True)
+        req = urllib.request.Request(
+            f"{OLLAMA_URL}/api/chat",
+            data=json.dumps(
+                {
+                    "model": MODEL_NAME,
+                    "messages": [{"role": "user", "content": "ping"}],
+                    "stream": False,
+                    "think": False,
+                    "keep_alive": -1,
+                    "options": {"num_ctx": int(OLLAMA_CONTEXT_LENGTH), "num_predict": 8},
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
+            method="POST",
+        )
+        t0 = time.time()
+        with urllib.request.urlopen(req, timeout=240) as wr:
+            wdata = json.loads(wr.read().decode("utf-8"))
+        dt = time.time() - t0
+        print(f"WARMUP_OK sec={dt:.2f} eval_count={wdata.get('eval_count')}", flush=True)
 
     # Launch detached Watchdog + Keepalive Supervisor
     if WATCHDOG_SCRIPT.is_file():

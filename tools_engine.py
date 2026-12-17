@@ -80,6 +80,12 @@ _BROWSER_INTENT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_FAST_FILES_RE = re.compile(
+    r"(tệp|file|code|mã\s*nguồn|script|word|docx|excel|xlsx|pdf|slide|pptx|workspace|csv|json|html)",
+    re.IGNORECASE,
+)
+_FAST_CORE_TOOL_NAMES = frozenset({"web_search", "fetch_webpage", "run_python", "get_current_time"})
+
 
 def _compact_schema(schema: dict) -> dict:
     """Return a slim copy of an OpenAI/Ollama tool schema (>50% fewer bytes, preserving array hints)."""
@@ -120,12 +126,27 @@ def get_tools_for_request(
     user_text: str = "",
     is_deepseek: bool = False,
     slash_cmd: str | None = None,
+    effort_mode: str = "",
 ) -> list[dict]:
-    """Select full schemas for Qwen/Ollama, or compact domain-filtered schemas for DeepSeek."""
+    """Select full schemas for Qwen/Ollama, or compact domain/effort-filtered schemas for DeepSeek & Nhanh."""
     full = get_tools_for_ollama(enabled_ids)
+    eff = str(effort_mode or "").strip().lower()
+    slash_low = str(slash_cmd or "").lower()
+
+    if eff == "fast" and slash_low not in ("/code", "/browser", "/debug", "/office", "/plan", "/harness"):
+        want_files = bool(_FAST_FILES_RE.search(user_text or ""))
+        fast_out: list[dict] = []
+        for s in full:
+            fn_name = str((s.get("function") or {}).get("name") or "")
+            if fn_name in _FAST_CORE_TOOL_NAMES:
+                fast_out.append(_compact_schema(s))
+            elif want_files and fn_name.startswith(("ws_", "office_", "ide_")):
+                fast_out.append(_compact_schema(s))
+        return fast_out
+
     if not is_deepseek:
         return full
-    keep_browser = (str(slash_cmd or "").lower() == "/browser") or bool(_BROWSER_INTENT_RE.search(user_text or ""))
+    keep_browser = (slash_low == "/browser") or bool(_BROWSER_INTENT_RE.search(user_text or ""))
     out: list[dict] = []
     for s in full:
         fn_name = str((s.get("function") or {}).get("name") or "")
@@ -195,6 +216,8 @@ def build_tool_system_prompt(
     slash_meta: dict | None = None,
     session_ledger_text: str = "",
     harness_lessons_text: str = "",
+    effort_hint: str = "",
+    include_skill_index: bool = True,
 ) -> str:
     clean_enabled = expand_tools_enabled(tools_enabled) if isinstance(tools_enabled, list) else []
     hints = {
@@ -246,7 +269,7 @@ def build_tool_system_prompt(
             )
         sections.append("\n\n".join(pb_lines))
 
-    if compact_idx:
+    if compact_idx and include_skill_index:
         sections.append(
             "[DANH MỤC KỸ NĂNG RÚT GỌN — gọi `load_skill(slug)` nếu cần nạp sâu thêm giữa chừng]\n"
             + compact_idx
@@ -255,6 +278,10 @@ def build_tool_system_prompt(
     lessons_clean = str(harness_lessons_text or "").strip()
     if lessons_clean:
         sections.append(lessons_clean)
+
+    effort_clean = str(effort_hint or "").strip()
+    if effort_clean:
+        sections.append(effort_clean)
 
     # Rounded hour reference goes near the tail right before ledger to preserve long KV-cache prefix hits
     sections.append(_stable_hour_line("Asia/Ho_Chi_Minh"))
@@ -275,8 +302,10 @@ def inject_tool_system_prompt(
     slash_meta: dict | None = None,
     session_ledger_text: str = "",
     harness_lessons_text: str = "",
+    effort_hint: str = "",
+    include_skill_index: bool = True,
 ) -> list[dict]:
-    """Return a new message list with tool, active skill, harness lessons, and ledger guidance."""
+    """Return a new message list with tool, active skill, effort hint, harness lessons, and ledger guidance."""
     guidance = build_tool_system_prompt(
         enabled_tools or [],
         gpu_label,
@@ -285,6 +314,8 @@ def inject_tool_system_prompt(
         slash_meta=slash_meta,
         session_ledger_text=session_ledger_text,
         harness_lessons_text=harness_lessons_text,
+        effort_hint=effort_hint,
+        include_skill_index=include_skill_index,
     )
     tagged = f"{_CTX_START}\n{guidance}\n{_CTX_END}"
     new_messages: list[dict] = []

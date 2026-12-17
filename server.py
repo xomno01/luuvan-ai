@@ -466,6 +466,12 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             path, raw_query = self.path, ""
 
         if path == "/api/auth/me":
+            ds_healthy = engine_manager.is_deepseek_healthy(timeout=0.6)
+            st_engine = engine_manager.read_engine_state(DEFAULT_MODEL).get("engine")
+            use_ds_default = ds_healthy or (
+                engine_manager.is_deepseek_available()
+                and (st_engine == "deepseek" or engine_manager.get_default_engine() == "deepseek")
+            )
             self._send_json(
                 200,
                 {
@@ -473,7 +479,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                     "brand": "Lưu Vân AI",
                     "host_mode": "Self-Hosted Local GPU",
                     "gpu_label": self.gpu_label,
-                    "default_model": DEFAULT_MODEL,
+                    "default_model": engine_manager.DEEPSEEK_MODEL_ID if use_ds_default else DEFAULT_MODEL,
                 },
             )
             return
@@ -1156,7 +1162,6 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             return
 
         options = normalize_chat_options(body.get("options"))
-        think_flag = body.get("think") if isinstance(body.get("think"), bool) else None
         try:
             workspace_id = ide_engine.validate_ws_id(body.get("workspace_id"))
             session_id = context_engine.validate_session_id(body.get("session_id") or "default")
@@ -1164,7 +1169,32 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": str(exc)})
             return
         autonomy_mode = "safe" if body.get("autonomy_mode") == "safe" else "auto"
-        agent_mode = multi_agent_engine.normalize_agent_mode(body.get("agent_mode"))
+
+        raw_effort = body.get("effort_mode")
+        has_effort = raw_effort is not None and str(raw_effort).strip() != ""
+        if has_effort:
+            effort_profile = multi_agent_engine.get_effort_profile(raw_effort)
+            effort_id = str(effort_profile["id"])
+            effort_label = str(effort_profile["label"])
+            agent_mode = str(effort_profile["agent_mode"])
+            think_flag = bool(effort_profile["think"])
+            max_rounds = int(effort_profile["max_rounds"])
+            max_auto_skills = int(effort_profile["max_auto_skills"])
+            include_skill_index = bool(effort_profile["include_skill_index"])
+            use_harness_lessons = bool(effort_profile["use_harness_lessons"])
+            effort_hint = str(effort_profile["system_hint"] or "")
+            specialist_max_rounds = int(effort_profile["specialist_max_rounds"])
+        else:
+            effort_id = ""
+            effort_label = ""
+            agent_mode = multi_agent_engine.normalize_agent_mode(body.get("agent_mode"))
+            think_flag = body.get("think") if isinstance(body.get("think"), bool) else None
+            max_rounds = MAX_TOOL_ROUNDS
+            max_auto_skills = 3
+            include_skill_index = True
+            use_harness_lessons = True
+            effort_hint = ""
+            specialist_max_rounds = 6
 
         last_user_idx = next(
             (i for i in range(len(messages) - 1, -1, -1) if messages[i].get("role") == "user"),
@@ -1200,19 +1230,21 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             if use_ds_req and not eng_st.get("deepseek_healthy"):
                 self._send_json(
                     409,
-                    {"error": "DeepSeek-V4.1 chưa được nạp lên A100. Vui lòng bấm nút chuyển 'DeepSeek V4.1' trên thanh công cụ trước."},
+                    {"error": f"DeepSeek-V4.1 chưa được nạp lên {self.gpu_label}. Vui lòng bấm nút chuyển 'DeepSeek V4.1' trên thanh công cụ trước."},
                 )
                 return
             if not use_ds_req and eng_st.get("deepseek_healthy"):
                 self._send_json(
                     409,
-                    {"error": "A100 đang nạp DeepSeek-V4.1 (68.3 GB VRAM). Hãy chuyển Engine về 'Qwen 4' trước khi gọi Qwen 4."},
+                    {"error": f"{self.gpu_label} đang nạp DeepSeek-V4.1. Hãy chuyển Engine về 'Qwen 4' trước khi gọi Qwen 4."},
                 )
                 return
 
         skill_routing = skills_engine.route_skills(
             clean_user_text or last_user_text,
             slash_meta=slash_meta,
+            max_auto=max_auto_skills,
+            include_pinned=(effort_id != "fast" or bool(slash_meta)),
         )
         active_skills = skill_routing.get("active_skills") or []
 
@@ -1225,15 +1257,15 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             user_text=(clean_user_text or last_user_text),
             is_deepseek=is_ds_req,
             slash_cmd=slash_cmd,
+            effort_mode=effort_id,
         )
         enabled_tool_set = set(tools_enabled)
 
-        max_rounds = MAX_TOOL_ROUNDS
         if isinstance(slash_meta, dict) and slash_meta.get("max_rounds") is not None:
             try:
                 max_rounds = max(1, min(int(slash_meta["max_rounds"]), 24))
             except (TypeError, ValueError):
-                max_rounds = MAX_TOOL_ROUNDS
+                pass
 
         if isinstance(slash_meta, dict) and isinstance(slash_meta.get("think_override"), bool):
             think_flag = slash_meta["think_override"]
@@ -1258,7 +1290,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
 
         matched_lessons = (
             []
-            if (is_clear_cmd or is_compact_cmd or is_reflect_cmd)
+            if (not use_harness_lessons or is_clear_cmd or is_compact_cmd or is_reflect_cmd)
             else harness_engine.retrieve_lessons(clean_user_text or last_user_text, active_skills=active_skills)
         )
         harness_lessons_text = harness_engine.format_lessons_block(matched_lessons)
@@ -1273,6 +1305,8 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             slash_meta=slash_meta,
             session_ledger_text=session_ledger_text,
             harness_lessons_text=harness_lessons_text,
+            effort_hint=effort_hint,
+            include_skill_index=include_skill_index,
         )
         skills_payload = [
             {
@@ -1293,6 +1327,8 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                 "skills": skills_payload,
                 "slash": slash_meta,
                 "slash_command": slash_cmd,
+                "effort_mode": effort_id,
+                "effort_label": effort_label,
             })
             self._write_sse({"type": "context_update", **ctx_meta})
             if matched_lessons:
@@ -1457,6 +1493,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                     run_specialist_fn=_rollout_for_agent,
                     emit_sse=self._write_sse,
                     can_parallel=(not is_ds_req),
+                    specialist_max_rounds=specialist_max_rounds,
                 )
             else:
                 rollout = self._run_agent_rollout(

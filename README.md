@@ -1,20 +1,21 @@
-# Lưu Vân AI (v7.0)
+# Lưu Vân AI (v7.1)
 
 Bàn làm việc AI toàn năng tự host trên GPU riêng (tối ưu cho **Google Colab G4 RTX PRO 6000 96 GB** & **A100 80 GB** + Cloudflare Pages Edge Proxy),
 tích hợp IDE đa tệp (`ide_multi_edit`, `ws_git`, `ws_find_files`), bộ **Văn phòng & Doanh nghiệp** (`office_create_docx`, `office_create_xlsx` công thức thật,
 `office_create_pdf` Unicode, `office_create_slides` 16:9, `data_analyze_file`), **36 kỹ năng đa vai trò** (Dev, CEO, Marketing, Copywriting, Excel, HR, PM),
-**chế độ cộng tác 1 / 2 / 3 Agent** (`/swarm`), hoán đổi VRAM trực tiếp **Qwen 4 35B ↔ DeepSeek-V4.1-Flash 748B Turbo**, Trình duyệt Playwright, Lập lịch Dot 24/7 và lõi **Google Harness²**.
+**5 mức tốc độ / độ kỹ** (`Nhanh`, `Vừa`, `Đợi chút`, `Hơi lâu á`, `Ngủ 1 giấc đi`) kết hợp **1 / 2 / 3 Agent** (`/swarm`), nạp sẵn **DeepSeek-V4.1-Flash 748B Turbo ↔ Qwen 4 35B**, Trình duyệt Playwright, Lập lịch Dot 24/7 và lõi **Google Harness²**.
 
-## Nâng cấp nổi bật ở v7.0
-- **Tối ưu DeepSeek-V4.1-Flash Turbo & G4 Auto-Tuner (`engine_manager.py`, `tools_engine.py`, `colab_bootstrap_g4.py`):**
-  - Tự động phát hiện GPU (`nvidia-smi`), tối ưu tham số cho `G4 96 GB` (`-ncmoe 10 --moe-cache-mib 6144 -c 24576 -np 1 -ub 1024 --cache-reuse 256 --no-reasoning-preserve`) và `A100 80 GB` (`-ncmoe 17 --moe-cache-mib 4096 -c 16384 -np 1`).
-  - Rút gọn động schema công cụ (`_compact_schema` giảm >50% kích thước JSON cho DeepSeek) và cố định tiền tố System Prompt theo khung giờ để tái sử dụng KV-cache tối đa.
-- **Bộ công cụ Văn phòng & Lập trình viên toàn diện (`office_engine.py`, `ide_engine.py`, `skills_engine.py`):**
-  - Xuất `.docx`, `.xlsx` (hỗ trợ công thức sống `=SUM`, `=AVERAGE`), `.pdf` tiếng Việt có dấu (ReportLab TTF / Playwright fallback), bài thuyết trình Canvas 16:9 (`.html` + `.pptx`) và phân tích bảng `.csv`/`.xlsx`/`.json`.
-  - Bổ sung `ide_multi_edit` nguyên tử nhiều vùng, `ws_find_files`, `ws_git` offline an toàn và 7 slash command mới (`/ceo`, `/marketing`, `/copy`, `/office`, `/excel`, `/slides`, `/swarm`).
-- **Chế độ Multi-Agent 1 / 2 / 3 chuyên gia (`multi_agent_engine.py`, `public/harness_ui.js`):**
-  - Chọn trực tiếp trên thanh công cụ: `1 Agent` (nhanh nhất), `2 Agents` (Thực thi → Phản biện → Tổng hợp), hoặc `3 Agents` (Hội đồng 3 chuyên gia theo lĩnh vực + Tổng hợp trưởng qua SSE trực tiếp).
-- **API chuẩn OpenAI (`/v1/models`, `/v1/chat/completions`):** Cho phép kết nối từ client/IDE bên ngoài bằng `LUUVAN_API_KEY`.
+## Nâng cấp nổi bật ở v7.1
+- **5 chế độ tốc độ & độ sâu (`multi_agent_engine.py`, `tools_engine.py`, `server.py`):**
+  - `Nhanh` (`fast`): trả lời trực tiếp 1 lượt, tắt thinking, bỏ danh mục skill/lesson dài, tối ưu schema công cụ gọn.
+  - `Vừa` (`balanced`): cân bằng tốc độ và độ chuẩn cho tác vụ hằng ngày (1 Agent, tối đa 6 vòng công cụ).
+  - `Đợi chút` (`deep`): bật chuỗi suy luận sâu (`think=true`), nạp đủ kỹ năng và bài học Harness² (tối đa 12 vòng).
+  - `Hơi lâu á` (`thorough`): 2 Agents phối hợp (Thực thi → Phản biện & Kiểm chứng → Tổng hợp).
+  - `Ngủ 1 giấc đi` (`max`): Hội đồng 3 chuyên gia (`multi_3`, tối đa 18 vòng công cụ) + Harness² đầy đủ.
+- **Khung soạn thảo 1 hàng hiện đại (`public/index.html`, `public/styles.css`, `public/harness_ui.js`):**
+  - Thanh công cụ gọn trên 1 hàng ngang duy nhất cho cả Desktop và Mobile (`375px`), kèm popover chọn 5 mức xử lý đồng bộ trạng thái suy luận.
+- **Giữ DeepSeek-V4.1 luôn nạp sẵn (`engine_manager.py`, `colab_start_luuvan.py`, `colab_watchdog.py`):**
+  - Hỗ trợ `LUUVAN_DEFAULT_ENGINE=deepseek`, self-healing watchdog có busy-guard bảo vệ `llama-server` đang chạy, hot-reload không khởi động lại model.
 
 ## Thiết lập nhanh (Bản sạch / Open Source)
 1. Sao chép mẫu biến môi trường và tự điền key/secret của riêng bạn:

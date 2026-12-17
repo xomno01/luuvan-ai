@@ -317,7 +317,7 @@
               </div>
             </div>
 
-            <form id="composerForm" class="composer-box ticks">
+            <form id="composerForm" class="composer-box">
               <div id="slashMenu" class="slash-menu" role="listbox" aria-label="Lệnh gạch chéo" hidden></div>
 
               <div id="dropHint" class="composer-drop-hint" hidden>
@@ -333,19 +333,19 @@
               <div class="composer-toolbar">
                 <div class="composer-tools-left">
                   <input id="imageInput" type="file" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.json,.py,.js,.mjs,.ts,.html,.css,.zip,.tar,.gz,.tgz,.sql,.xml,.svg" multiple hidden tabindex="-1">
-                  <button id="btnAttachImage" type="button" class="composer-action-btn" aria-label="Đính kèm ảnh hoặc tệp Workspace" title="Đính kèm ảnh hoặc tải tệp lên Workspace">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <button id="btnAttachImage" type="button" class="composer-ghost-btn composer-icon-btn" aria-label="Đính kèm ảnh hoặc tệp Workspace" title="Đính kèm ảnh hoặc tải tệp lên Workspace">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M12 5v14M5 12h14"/>
                     </svg>
-                    <span class="composer-btn-label">Đính kèm</span>
                   </button>
 
                   <div class="tools-popover-anchor">
-                    <button id="btnToolsPopover" type="button" class="composer-action-btn" aria-expanded="false" aria-controls="toolsPopover" aria-haspopup="true">
+                    <button id="btnToolsPopover" type="button" class="composer-ghost-btn composer-tools-btn" aria-expanded="false" aria-controls="toolsPopover" aria-haspopup="true" title="Bật hoặc tắt bộ công cụ AI">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
                       </svg>
-                      <span>Công cụ (<span id="toolsCountBadge" class="num">6</span>)</span>
+                      <span class="composer-tools-label">Công cụ</span>
+                      <span id="toolsCountBadge" class="composer-count-pill num">6</span>
                     </button>
 
                     <div id="toolsPopover" class="tools-popover" role="dialog" aria-label="Bật tắt công cụ AI" hidden>
@@ -362,7 +362,7 @@
                           <span class="tool-row-name">Suy luận sâu</span>
                           <span class="tool-row-desc">Phân tích từng bước trước khi trả lời</span>
                         </div>
-                        <button id="btnToolThink" type="button" class="tool-chip is-active" aria-pressed="true">Bật</button>
+                        <button id="btnToolThink" type="button" class="tool-chip" aria-pressed="false">Tắt</button>
                       </div>
 
                       <div class="tool-popover-row">
@@ -407,28 +407,85 @@
                     </div>
                   </div>
 
-                  <button id="btnCtxMeter" type="button" class="composer-action-btn ctx-meter-pill" title="Dung lượng ngữ cảnh phiên hiện tại, bấm để nén (/compact)">
+                  <button id="btnCtxMeter" type="button" class="composer-ghost-btn ctx-meter-pill" title="Dung lượng ngữ cảnh phiên hiện tại, bấm để nén (/compact)">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <circle cx="12" cy="12" r="9"/>
                       <path d="M12 7v5l3 2"/>
                     </svg>
-                    <span id="ctxMeterText" class="num">Context 0%</span>
+                    <span id="ctxMeterText" class="num">0%</span>
                   </button>
                 </div>
 
                 <div class="composer-submit-group">
-                  <div id="agentModeGroup" class="agent-mode-switch" role="group" aria-label="Chế độ phối hợp Agent">
-                    <button type="button" class="agent-mode-btn is-active" data-agent-mode="single" aria-pressed="true" title="1 Agent trực tiếp (tốc độ cao nhất)">
-                      <span class="agent-lbl-full">1 Agent</span><span class="agent-lbl-short" aria-hidden="true">1A</span>
+                  <div class="effort-popover-anchor">
+                    <button id="btnEffortMode" type="button" class="effort-trigger-btn" aria-expanded="false" aria-controls="effortPopover" aria-haspopup="menu" title="Chọn mức độ tốc độ và độ kỹ xử lý" data-effort="balanced">
+                      <svg id="effortTriggerIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>
+                      </svg>
+                      <span id="effortModeLabel" class="effort-mode-text">Vừa</span>
+                      <svg class="effort-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m6 9 6 6 6-6"/>
+                      </svg>
                     </button>
-                    <button type="button" class="agent-mode-btn" data-agent-mode="multi_2" aria-pressed="false" title="2 Agents: Thực thi + Phản biện kiểm chứng">
-                      <span class="agent-lbl-full">2 Agents</span><span class="agent-lbl-short" aria-hidden="true">2A</span>
-                    </button>
-                    <button type="button" class="agent-mode-btn" data-agent-mode="multi_3" aria-pressed="false" title="3 Agents: Hội đồng 3 chuyên gia song song + Tổng hợp trưởng">
-                      <span class="agent-lbl-full">3 Agents</span><span class="agent-lbl-short" aria-hidden="true">3A</span>
-                    </button>
+
+                    <div id="effortPopover" class="effort-popover" role="menu" aria-label="Chọn mức độ tốc độ và độ sâu" hidden>
+                      <div class="effort-popover-head">
+                        <span>Mức độ xử lý</span>
+                        <span class="effort-popover-hint">Càng xuống càng kỹ</span>
+                      </div>
+
+                      <button type="button" class="effort-option" role="menuitemradio" data-effort-mode="fast" aria-checked="false">
+                        <span class="effort-opt-icon" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+                        </span>
+                        <span class="effort-opt-copy">
+                          <span class="effort-opt-top"><span class="effort-opt-title">Nhanh</span><span class="effort-opt-badge">Trực tiếp</span></span>
+                          <span class="effort-opt-desc">Trả lời thẳng, tối ưu tốc độ phản hồi.</span>
+                        </span>
+                      </button>
+
+                      <button type="button" class="effort-option is-active" role="menuitemradio" data-effort-mode="balanced" aria-checked="true">
+                        <span class="effort-opt-icon" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+                        </span>
+                        <span class="effort-opt-copy">
+                          <span class="effort-opt-top"><span class="effort-opt-title">Vừa</span><span class="effort-opt-badge">1 Agent</span></span>
+                          <span class="effort-opt-desc">Cân bằng tốc độ và độ chuẩn hằng ngày.</span>
+                        </span>
+                      </button>
+
+                      <button type="button" class="effort-option" role="menuitemradio" data-effort-mode="deep" aria-checked="false">
+                        <span class="effort-opt-icon" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6" r="2.5"/><circle cx="6" cy="17" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="M10.8 8.2 7.2 14.8M13.2 8.2l3.6 6.6M8.5 17h7"/></svg>
+                        </span>
+                        <span class="effort-opt-copy">
+                          <span class="effort-opt-top"><span class="effort-opt-title">Đợi chút</span><span class="effort-opt-badge">Suy luận sâu</span></span>
+                          <span class="effort-opt-desc">Bật suy luận sâu, nạp đủ kỹ năng và bài học.</span>
+                        </span>
+                      </button>
+
+                      <button type="button" class="effort-option" role="menuitemradio" data-effort-mode="thorough" aria-checked="false">
+                        <span class="effort-opt-icon" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 19c0-2.8 2.7-4.5 6-4.5s6 1.7 6 4.5"/><circle cx="17" cy="9" r="2.2"/><path d="M17.5 14.7c2 .4 3.5 1.7 3.5 3.8"/></svg>
+                        </span>
+                        <span class="effort-opt-copy">
+                          <span class="effort-opt-top"><span class="effort-opt-title">Hơi lâu á</span><span class="effort-opt-badge">2 Agents</span></span>
+                          <span class="effort-opt-desc">1 Agent thực thi và 1 Agent phản biện chéo.</span>
+                        </span>
+                      </button>
+
+                      <button type="button" class="effort-option" role="menuitemradio" data-effort-mode="max" aria-checked="false">
+                        <span class="effort-opt-icon" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/><path d="M19 3v4M21 5h-4"/></svg>
+                        </span>
+                        <span class="effort-opt-copy">
+                          <span class="effort-opt-top"><span class="effort-opt-title">Ngủ 1 giấc đi</span><span class="effort-opt-badge">3 Agents</span></span>
+                          <span class="effort-opt-desc">Hội đồng 3 chuyên gia kiểm chứng tối đa.</span>
+                        </span>
+                      </button>
+                    </div>
                   </div>
-                  <button id="btnAutonomyToggle" type="button" class="autonomy-pill" aria-pressed="false" title="Chuyển giữa Tự động thực thi và Hỏi duyệt trước thao tác nhạy cảm">Auto</button>
+                  <button id="btnAutonomyToggle" type="button" class="composer-ghost-btn autonomy-pill" aria-pressed="false" title="Chuyển giữa Tự động thực thi và Hỏi duyệt trước thao tác nhạy cảm">Auto</button>
                   <button id="btnSend" type="submit" class="send-trigger" aria-label="Gửi tin nhắn">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M12 19V5"/>
@@ -452,7 +509,7 @@
                 <polyline points="16 18 22 12 16 6"/>
                 <polyline points="8 6 2 12 8 18"/>
               </svg>
-              <span class="bento-title">/code App Canvas</span>
+              <span class="bento-title">App Canvas</span>
             </button>
 
             <button type="button" class="bento-card" data-tools="browser" data-prompt="/browser Hãy tự mở trình duyệt Chromium bằng browser_open tới https://news.ycombinator.com, đọc tiêu đề 5 bài viết nổi bật nhất hiện tại và tóm tắt bằng tiếng Việt kèm link.">
@@ -460,7 +517,7 @@
                 <rect x="2" y="4" width="20" height="16" rx="2"/>
                 <path d="M2 9h20"/>
               </svg>
-              <span class="bento-title">/browser Web Live</span>
+              <span class="bento-title">Web Live</span>
             </button>
 
             <button type="button" class="bento-card" data-tools="ide" data-prompt="/plan Hãy viết tệp plot_demo.py vào IDE Workspace dùng matplotlib vẽ biểu đồ đường cong mượt hình sin &amp; cos lưu ra tệp chart.png rồi chạy ngay bằng ide_run_command để hiển thị kết quả trên Canvas.">
@@ -468,7 +525,7 @@
                 <polyline points="4 17 10 11 4 5"/>
                 <line x1="12" y1="19" x2="20" y2="19"/>
               </svg>
-              <span class="bento-title">/plan Biểu đồ Python</span>
+              <span class="bento-title">Biểu đồ Python</span>
             </button>
 
             <button type="button" class="bento-card" data-tools="web" data-prompt="/research Tìm kiếm trên web những cập nhật mới nhất về GPU NVIDIA và mô hình mã nguồn mở năm nay, lập kế hoạch Cowork và tóm tắt kèm nguồn trích dẫn.">
@@ -477,7 +534,7 @@
                 <path d="M2 12h20"/>
                 <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>
               </svg>
-              <span class="bento-title">/research Tra cứu sâu</span>
+              <span class="bento-title">Tra cứu sâu</span>
             </button>
           </nav>
         </div>

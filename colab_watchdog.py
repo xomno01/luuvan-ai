@@ -298,14 +298,31 @@ def _probe_deepseek_health(timeout: float = 3.0) -> bool:
         return False
 
 
+def _default_engine_pref() -> str:
+    env_val = (os.environ.get("LUUVAN_DEFAULT_ENGINE") or "").strip().lower()
+    if env_val in ("deepseek", "ollama"):
+        return env_val
+    try:
+        cfg_val = (load_secret_env(ENV_FILE).get("LUUVAN_DEFAULT_ENGINE") or "").strip().lower()
+        if cfg_val in ("deepseek", "ollama"):
+            return cfg_val
+    except Exception:
+        pass
+    return ""
+
+
+def _find_deepseek_pids() -> list[int]:
+    return _find_pids("llama-server.*11436", exact=False)
+
+
 def _read_engine_mode() -> tuple[str, str]:
     """Return (engine, state) synchronized with active_engine.json; guard stale locks."""
     if not ENGINE_STATE_FILE.is_file():
-        return ("deepseek", "ready") if _probe_deepseek_health(1.5) else ("ollama", "ready")
+        return ("deepseek", "ready") if (_probe_deepseek_health(1.5) or _default_engine_pref() == "deepseek") else ("ollama", "ready")
     try:
         raw = json.loads(ENGINE_STATE_FILE.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
-            return ("ollama", "ready")
+            return ("deepseek", "ready") if _default_engine_pref() == "deepseek" else ("ollama", "ready")
         engine = str(raw.get("engine") or "ollama").strip().lower()
         state = str(raw.get("state") or "ready").strip().lower()
         if state == "switching":
@@ -319,6 +336,32 @@ def _read_engine_mode() -> tuple[str, str]:
         return ("ollama", state)
     except Exception:
         return ("ollama", "ready")
+
+
+def ensure_deepseek(eng_name: str, eng_state: str) -> bool:
+    """Self-heal DeepSeek llama-server only if process exited; NEVER kill a busy live process."""
+    if eng_name != "deepseek" or eng_state == "switching":
+        return True
+    if _probe_deepseek_health(3.0):
+        return True
+    pids = _find_deepseek_pids()
+    if pids:
+        log_event("deepseek_busy_skip_restart", pids=pids)
+        return True
+    app_dir = "/content/luuvan-ai"
+    if app_dir not in sys.path:
+        sys.path.insert(0, app_dir)
+    try:
+        import engine_manager
+        if not engine_manager.is_deepseek_available():
+            return False
+        log_event("deepseek_restarting", level="WARN")
+        res = engine_manager.ensure_deepseek_running("127.0.0.1", 11434, _resolve_qwen_model_name(), warmup=True)
+        log_event("deepseek_restart_result", level=("INFO" if res.get("ok") else "ERROR"), **res)
+        return bool(res.get("ok"))
+    except Exception as exc:
+        log_event("deepseek_restart_error", level="ERROR", error=str(exc))
+        return False
 
 
 def warm_qwen4() -> bool:
@@ -447,6 +490,9 @@ def ensure_server() -> bool:
     if cookie_secret:
         env["LUUVAN_COOKIE_SECRET"] = cookie_secret
     env["LUUVAN_QWEN_MODEL"] = _resolve_qwen_model_name()
+    def_eng = _default_engine_pref()
+    if def_eng:
+        env["LUUVAN_DEFAULT_ENGINE"] = def_eng
     env["OLLAMA_MODELS"] = _detect_models_dir()
     env["OLLAMA_CONTEXT_LENGTH"] = A100_OLLAMA_ENV["OLLAMA_CONTEXT_LENGTH"]
     env["OLLAMA_NUM_PARALLEL"] = A100_OLLAMA_ENV["OLLAMA_NUM_PARALLEL"]
@@ -647,7 +693,7 @@ def do_keepalive_heartbeat(active_url: str, ollama_ok: bool, server_ok: bool) ->
                         size = m.get("size", 1) or 1
                         model_processor = f"{int(round(100 * size_vram / size))}% GPU"
                         break
-                if ollama_ok and not model_loaded:
+                if ollama_ok and not model_loaded and eng_name == "ollama":
                     log_event("model_unloaded_rewarming", level="WARN", model=active_qwen)
                     model_loaded = warm_qwen4()
         except Exception as exc:
@@ -708,6 +754,7 @@ def run_supervisor() -> None:
 
             eng_name, eng_state = _read_engine_mode()
             ollama_ok = ensure_ollama(allow_warm=(eng_name == "ollama" and eng_state != "switching"))
+            ensure_deepseek(eng_name, eng_state)
             server_ok = ensure_server()
 
             cf_pids = _find_pids("cloudflared tunnel", exact=False)

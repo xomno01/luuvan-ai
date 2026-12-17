@@ -63,7 +63,8 @@
 
   const DEFAULT_PREFS = {
     webSearch: true,
-    think: true,
+    think: false,
+    python: true,
     python: true,
     ide: true,
     office: true,
@@ -319,6 +320,17 @@
       localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify(state.prefs));
     } catch {
       // ignore quota overflow
+    }
+  }
+
+  function syncEffortWithThinkToggle() {
+    if (HARNESS() && HARNESS().getEffortMode && HARNESS().setEffortMode) {
+      const curEff = HARNESS().getEffortMode();
+      if (state.prefs.think && (curEff === "fast" || curEff === "balanced")) {
+        HARNESS().setEffortMode("deep", { silentSync: true });
+      } else if (!state.prefs.think && curEff === "deep") {
+        HARNESS().setEffortMode("balanced", { silentSync: true });
+      }
     }
   }
 
@@ -691,9 +703,10 @@
     const roundedPct = Math.round(pct);
 
     if (els.ctxMeterText) {
-      els.ctxMeterText.textContent = `Context ${roundedPct}%`;
+      els.ctxMeterText.textContent = `${roundedPct}%`;
     }
     if (els.btnCtxMeter) {
+      els.btnCtxMeter.title = `Ngữ cảnh phiên: ${formatNumber(estTokens)} / ${formatNumber(maxCtx)} token (${roundedPct}%) — bấm để nén (/compact)`;
       els.btnCtxMeter.classList.toggle("is-warn", roundedPct >= 50 && roundedPct < 75);
       els.btnCtxMeter.classList.toggle("is-high", roundedPct >= 75);
     }
@@ -1821,6 +1834,7 @@
       think: opts.think,
       workspace_id: IDE() ? IDE().getWorkspaceId() : "default",
       autonomy_mode: DOT() ? DOT().getAutonomyMode() : "auto",
+      effort_mode: HARNESS() && HARNESS().getEffortMode ? HARNESS().getEffortMode() : "balanced",
       agent_mode: HARNESS() && HARNESS().getAgentMode ? HARNESS().getAgentMode() : "single",
       tools_enabled: getEnabledToolsArray(),
       options: {
@@ -2594,6 +2608,9 @@
     // Tools popover toggle & outside click
     els.btnToolsPopover?.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!state.toolsPopoverOpen && HARNESS() && HARNESS().closeEffortPopover) {
+        HARNESS().closeEffortPopover();
+      }
       setToolsPopoverOpen(!state.toolsPopoverOpen);
     });
     els.toolsPopover?.addEventListener("click", (e) => {
@@ -2675,6 +2692,7 @@
     });
     els.drawerThinkToggle.addEventListener("change", () => {
       state.prefs.think = els.drawerThinkToggle.checked;
+      syncEffortWithThinkToggle();
       syncToolControlsUi();
       savePrefs();
     });
@@ -2686,9 +2704,12 @@
     els.btnResetSettings.addEventListener("click", () => {
       state.prefs = { ...DEFAULT_PREFS };
       els.systemPrompt.value = "";
+      if (HARNESS() && HARNESS().setEffortMode) {
+        HARNESS().setEffortMode("balanced", { silentSync: true });
+      }
       syncToolControlsUi();
       savePrefs();
-      toast("Đã khôi phục cấu hình tối ưu cho A100 80 GB", "ok");
+      toast("Đã khôi phục cấu hình mặc định", "ok");
     });
 
     // Composer inline tool toggles
@@ -2699,6 +2720,7 @@
     });
     els.btnToolThink.addEventListener("click", () => {
       state.prefs.think = !state.prefs.think;
+      syncEffortWithThinkToggle();
       syncToolControlsUi();
       savePrefs();
     });
@@ -3220,6 +3242,16 @@
             updateShareFields();
           }
         },
+        onEffortModeChange: (_mode, meta) => {
+          if (meta && typeof meta.think === "boolean") {
+            state.prefs.think = meta.think;
+            syncToolControlsUi();
+            savePrefs();
+          }
+        },
+        onCloseOtherPopovers: () => {
+          if (state.toolsPopoverOpen) setToolsPopoverOpen(false);
+        },
         getReflectPayload: () => {
           const c = getActiveChat();
           return {
@@ -3234,6 +3266,11 @@
           };
         },
       });
+      if (HARNESS().getEffortMeta) {
+        const bootEffortMeta = HARNESS().getEffortMeta();
+        state.prefs.think = Boolean(bootEffortMeta.think);
+        syncToolControlsUi();
+      }
     }
     initEvents();
     loadChatsLocal();

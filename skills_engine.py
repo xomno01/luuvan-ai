@@ -881,7 +881,12 @@ def build_compact_skill_index(skills: list[dict] | None = None) -> str:
     return "\n".join(lines)
 
 
-def route_skills(user_text: str, slash_meta: dict | None = None, max_auto: int = 3) -> dict:
+def route_skills(
+    user_text: str,
+    slash_meta: dict | None = None,
+    max_auto: int = 3,
+    include_pinned: bool = True,
+) -> dict:
     """Select pinned, slash-activated, and top 2-3 matching auto playbooks + compact index."""
     all_skills = list_skills()
     by_slug = {sk["slug"]: sk for sk in all_skills}
@@ -891,14 +896,15 @@ def route_skills(user_text: str, slash_meta: dict | None = None, max_auto: int =
     pinned_skills: list[dict] = []
     seen: set[str] = set()
 
-    # 1. Pinned skills always active (unless somehow off, already filtered)
-    for sk in all_skills:
-        if sk.get("mode") == "pinned":
-            entry = dict(sk)
-            entry["reason"] = "pinned"
-            active.append(entry)
-            pinned_skills.append(entry)
-            seen.add(sk["slug"])
+    # 1. Pinned skills always active unless lightweight fast pass skips them
+    if include_pinned:
+        for sk in all_skills:
+            if sk.get("mode") == "pinned":
+                entry = dict(sk)
+                entry["reason"] = "pinned"
+                active.append(entry)
+                pinned_skills.append(entry)
+                seen.add(sk["slug"])
 
     # 2. Slash command skills (respecting 'off')
     slash_cmd = None

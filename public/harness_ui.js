@@ -1,10 +1,50 @@
 (() => {
   "use strict";
 
+  const EFFORT_MODES = {
+    fast: {
+      id: "fast",
+      label: "Nhanh",
+      agentMode: "single",
+      think: false,
+      svg: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+    },
+    balanced: {
+      id: "balanced",
+      label: "Vừa",
+      agentMode: "single",
+      think: false,
+      svg: '<path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+    },
+    deep: {
+      id: "deep",
+      label: "Đợi chút",
+      agentMode: "single",
+      think: true,
+      svg: '<circle cx="12" cy="6" r="2.5"/><circle cx="6" cy="17" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="M10.8 8.2 7.2 14.8M13.2 8.2l3.6 6.6M8.5 17h7"/>',
+    },
+    thorough: {
+      id: "thorough",
+      label: "Hơi lâu á",
+      agentMode: "multi_2",
+      think: true,
+      svg: '<circle cx="9" cy="8" r="3"/><path d="M3 19c0-2.8 2.7-4.5 6-4.5s6 1.7 6 4.5"/><circle cx="17" cy="9" r="2.2"/><path d="M17.5 14.7c2 .4 3.5 1.7 3.5 3.8"/>',
+    },
+    max: {
+      id: "max",
+      label: "Ngủ 1 giấc đi",
+      agentMode: "multi_3",
+      think: true,
+      svg: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/><path d="M19 3v4M21 5h-4"/>',
+    },
+  };
+
   const hooks = {
     toast: null,
     onHealthRefresh: null,
     onModelSelected: null,
+    onEffortModeChange: null,
+    onCloseOtherPopovers: null,
     getReflectPayload: null,
   };
 
@@ -13,7 +53,9 @@
     harnessState: null,
     pollTimer: null,
     reflecting: false,
+    effortMode: "balanced",
     agentMode: "single",
+    effortPopoverOpen: false,
   };
 
   const els = {
@@ -32,7 +74,10 @@
     statRuns: null,
     btnReflectNow: null,
     lessonsList: null,
-    agentModeGroup: null,
+    btnEffortMode: null,
+    effortModeLabel: null,
+    effortTriggerIcon: null,
+    effortPopover: null,
   };
 
   function esc(val) {
@@ -67,37 +112,89 @@
     els.statRuns = document.getElementById("harnessStatRuns");
     els.btnReflectNow = document.getElementById("btnHarnessReflectNow");
     els.lessonsList = document.getElementById("harnessLessonsList");
-    els.agentModeGroup = document.getElementById("agentModeGroup");
+    els.btnEffortMode = document.getElementById("btnEffortMode");
+    els.effortModeLabel = document.getElementById("effortModeLabel");
+    els.effortTriggerIcon = document.getElementById("effortTriggerIcon");
+    els.effortPopover = document.getElementById("effortPopover");
     try {
-      const savedMode = localStorage.getItem("luuvan_agent_mode");
-      if (savedMode === "single" || savedMode === "multi_2" || savedMode === "multi_3") {
-        localState.agentMode = savedMode;
+      const savedEffort = localStorage.getItem("luuvan_effort_mode");
+      if (savedEffort && Object.prototype.hasOwnProperty.call(EFFORT_MODES, savedEffort)) {
+        localState.effortMode = savedEffort;
+      } else {
+        const legacyAgent = localStorage.getItem("luuvan_agent_mode");
+        if (legacyAgent === "multi_2") localState.effortMode = "thorough";
+        else if (legacyAgent === "multi_3") localState.effortMode = "max";
       }
     } catch {
       // ignore storage errors
     }
-    syncAgentModeUi();
+    localState.agentMode = EFFORT_MODES[localState.effortMode].agentMode;
+    syncEffortUi();
   }
 
-  function syncAgentModeUi() {
-    if (!els.agentModeGroup) return;
-    const btns = els.agentModeGroup.querySelectorAll("[data-agent-mode]");
-    btns.forEach((btn) => {
-      const act = btn.dataset.agentMode === localState.agentMode;
-      btn.classList.toggle("is-active", act);
-      btn.setAttribute("aria-pressed", String(act));
-    });
+  function syncEffortUi() {
+    const meta = EFFORT_MODES[localState.effortMode] || EFFORT_MODES.balanced;
+    if (els.btnEffortMode) {
+      els.btnEffortMode.dataset.effort = meta.id;
+    }
+    if (els.effortModeLabel) {
+      els.effortModeLabel.textContent = meta.label;
+    }
+    if (els.effortTriggerIcon) {
+      els.effortTriggerIcon.innerHTML = meta.svg;
+    }
+    if (els.effortPopover) {
+      const opts = els.effortPopover.querySelectorAll("[data-effort-mode]");
+      opts.forEach((btn) => {
+        const act = btn.dataset.effortMode === meta.id;
+        btn.classList.toggle("is-active", act);
+        btn.setAttribute("aria-checked", String(act));
+      });
+    }
   }
 
-  function setAgentMode(mode) {
-    const clean = mode === "multi_2" || mode === "multi_3" ? mode : "single";
-    localState.agentMode = clean;
+  function setEffortPopoverOpen(open) {
+    localState.effortPopoverOpen = Boolean(open);
+    if (localState.effortPopoverOpen && typeof hooks.onCloseOtherPopovers === "function") {
+      hooks.onCloseOtherPopovers();
+    }
+    if (els.effortPopover) {
+      els.effortPopover.hidden = !localState.effortPopoverOpen;
+    }
+    if (els.btnEffortMode) {
+      els.btnEffortMode.setAttribute("aria-expanded", String(localState.effortPopoverOpen));
+      els.btnEffortMode.classList.toggle("is-open", localState.effortPopoverOpen);
+    }
+  }
+
+  function setEffortMode(mode, opts = {}) {
+    const clean = Object.prototype.hasOwnProperty.call(EFFORT_MODES, mode) ? mode : "balanced";
+    const meta = EFFORT_MODES[clean];
+    localState.effortMode = clean;
+    localState.agentMode = meta.agentMode;
     try {
-      localStorage.setItem("luuvan_agent_mode", clean);
+      localStorage.setItem("luuvan_effort_mode", clean);
+      localStorage.setItem("luuvan_agent_mode", meta.agentMode);
     } catch {
       // ignore storage errors
     }
-    syncAgentModeUi();
+    syncEffortUi();
+    if (!opts.silentSync && typeof hooks.onEffortModeChange === "function") {
+      hooks.onEffortModeChange(clean, meta);
+    }
+  }
+
+  function getEffortMode() {
+    return localState.effortMode || "balanced";
+  }
+
+  function getEffortMeta() {
+    return { ...(EFFORT_MODES[getEffortMode()] || EFFORT_MODES.balanced) };
+  }
+
+  function setAgentMode(mode) {
+    const targetEffort = mode === "multi_2" ? "thorough" : mode === "multi_3" ? "max" : "balanced";
+    setEffortMode(targetEffort);
   }
 
   function getAgentMode() {
@@ -466,10 +563,29 @@
     bindDom();
     els.btnQwen?.addEventListener("click", () => requestSwitch("ollama"));
     els.btnDeepSeek?.addEventListener("click", () => requestSwitch("deepseek"));
-    els.agentModeGroup?.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-agent-mode]");
+    els.btnEffortMode?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setEffortPopoverOpen(!localState.effortPopoverOpen);
+    });
+    els.effortPopover?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-effort-mode]");
       if (btn) {
-        setAgentMode(btn.dataset.agentMode);
+        setEffortMode(btn.dataset.effortMode);
+        setEffortPopoverOpen(false);
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (
+        localState.effortPopoverOpen &&
+        !e.target.closest("#effortPopover") &&
+        !e.target.closest("#btnEffortMode")
+      ) {
+        setEffortPopoverOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && localState.effortPopoverOpen) {
+        setEffortPopoverOpen(false);
       }
     });
     els.hooksToggle?.addEventListener("change", () => {
@@ -492,6 +608,8 @@
       hooks.toast = opts.toast || null;
       hooks.onHealthRefresh = opts.onHealthRefresh || null;
       hooks.onModelSelected = opts.onModelSelected || null;
+      hooks.onEffortModeChange = opts.onEffortModeChange || null;
+      hooks.onCloseOtherPopovers = opts.onCloseOtherPopovers || null;
       hooks.getReflectPayload = opts.getReflectPayload || null;
       wireDomEvents();
     },
@@ -511,6 +629,10 @@
     renderHarnessPhasesHtml,
     renderHarnessLessonHtml,
     renderAgentTeamHtml,
+    getEffortMode,
+    setEffortMode,
+    getEffortMeta,
+    closeEffortPopover: () => setEffortPopoverOpen(false),
     getAgentMode,
     setAgentMode,
     getEngineStatus: () => localState.engineStatus,

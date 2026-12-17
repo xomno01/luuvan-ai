@@ -1,4 +1,4 @@
-"""Selectable 1-Agent / 2-Agent / 3-Agent Collaborative Engine for Luu Van AI v7.0."""
+"""Selectable 1-Agent / 2-Agent / 3-Agent & 5-Level Effort Engine for Luu Van AI v7.1."""
 
 from __future__ import annotations
 
@@ -7,6 +7,108 @@ import time
 from typing import Callable
 
 VALID_AGENT_MODES = ("single", "multi_2", "multi_3")
+VALID_EFFORT_MODES = ("fast", "balanced", "deep", "thorough", "max")
+
+EFFORT_PROFILES: dict[str, dict] = {
+    "fast": {
+        "id": "fast",
+        "label": "Nhanh",
+        "agent_mode": "single",
+        "think": False,
+        "max_rounds": 2,
+        "max_auto_skills": 0,
+        "include_skill_index": False,
+        "use_harness_lessons": False,
+        "specialist_max_rounds": 2,
+        "fast_tools_only": True,
+        "system_hint": (
+            "[CHẾ ĐỘ NHANH] Trả lời trực tiếp, súc tích, đi thẳng vào kết quả. "
+            "Chỉ gọi công cụ khi thực sự bắt buộc (tối đa 2 lượt)."
+        ),
+    },
+    "balanced": {
+        "id": "balanced",
+        "label": "Vừa",
+        "agent_mode": "single",
+        "think": False,
+        "max_rounds": 6,
+        "max_auto_skills": 2,
+        "include_skill_index": True,
+        "use_harness_lessons": True,
+        "specialist_max_rounds": 4,
+        "fast_tools_only": False,
+        "system_hint": "",
+    },
+    "deep": {
+        "id": "deep",
+        "label": "Đợi chút",
+        "agent_mode": "single",
+        "think": True,
+        "max_rounds": 12,
+        "max_auto_skills": 3,
+        "include_skill_index": True,
+        "use_harness_lessons": True,
+        "specialist_max_rounds": 6,
+        "fast_tools_only": False,
+        "system_hint": (
+            "[CHẾ ĐỘ ĐỢI CHÚT — SUY LUẬN SÂU] Phân tích kỹ yêu cầu, tự kiểm tra trường hợp biên "
+            "và xác minh bằng công cụ trước khi kết luận."
+        ),
+    },
+    "thorough": {
+        "id": "thorough",
+        "label": "Hơi lâu á",
+        "agent_mode": "multi_2",
+        "think": True,
+        "max_rounds": 12,
+        "max_auto_skills": 3,
+        "include_skill_index": True,
+        "use_harness_lessons": True,
+        "specialist_max_rounds": 6,
+        "fast_tools_only": False,
+        "system_hint": (
+            "[CHẾ ĐỘ HƠI LÂU Á — 2 AGENTS PHẢN BIỆN] Thực thi đầy đủ và kiểm chứng chéo logic, "
+            "số liệu, ca biên."
+        ),
+    },
+    "max": {
+        "id": "max",
+        "label": "Ngủ 1 giấc đi",
+        "agent_mode": "multi_3",
+        "think": True,
+        "max_rounds": 18,
+        "max_auto_skills": 4,
+        "include_skill_index": True,
+        "use_harness_lessons": True,
+        "specialist_max_rounds": 10,
+        "fast_tools_only": False,
+        "system_hint": (
+            "[CHẾ ĐỘ NGỦ 1 GIẤC ĐI — HỘI ĐỒNG 3 AGENTS TỐI ĐA] Đào sâu toàn diện từ nhiều góc độ, "
+            "kiểm chứng bằng công cụ và tổng hợp chuẩn production."
+        ),
+    },
+}
+
+
+def normalize_effort_mode(raw: object) -> str:
+    """Normalize user-selected effort mode name/alias to canonical ID."""
+    clean = str(raw or "balanced").strip().lower()
+    if clean in ("fast", "nhanh", "quick", "instant"):
+        return "fast"
+    if clean in ("balanced", "vua", "vừa", "normal", "default", "medium"):
+        return "balanced"
+    if clean in ("deep", "doi_chut", "đợi chút", "doi chut", "think"):
+        return "deep"
+    if clean in ("thorough", "hoi_lau", "hơi lâu á", "hoi lau a", "multi_2"):
+        return "thorough"
+    if clean in ("max", "ngu", "ngủ 1 giấc đi", "ngu 1 giac di", "sleep", "multi_3", "council"):
+        return "max"
+    return "balanced"
+
+
+def get_effort_profile(raw: object) -> dict:
+    """Return a safe copy of the effort configuration profile."""
+    return dict(EFFORT_PROFILES[normalize_effort_mode(raw)])
 
 
 def normalize_agent_mode(raw: object) -> str:
@@ -173,9 +275,11 @@ def run_multi_agent_workflow(
     run_specialist_fn: Callable[..., dict],
     emit_sse: Callable[[dict], None],
     can_parallel: bool = True,
+    specialist_max_rounds: int = 6,
 ) -> dict:
     """Coordinate multi_2 (sequential Builder->Critic->Synthesizer) or multi_3 council."""
     norm_mode = normalize_agent_mode(mode)
+    spec_rounds = max(1, min(int(specialist_max_rounds or 6), 16))
     blueprint = build_team_blueprint(norm_mode, domain, user_prompt)
     if not blueprint:
         return run_specialist_fn("", max_rounds=12, stream_to_client=True, allow_tools=True)
@@ -213,7 +317,7 @@ def run_multi_agent_workflow(
         try:
             res = run_specialist_fn(
                 patch,
-                max_rounds=(6 if spec.get("use_tools") else 0),
+                max_rounds=(spec_rounds if spec.get("use_tools") else 0),
                 stream_to_client=False,
                 allow_tools=bool(spec.get("use_tools")),
             )

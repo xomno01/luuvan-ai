@@ -223,7 +223,30 @@ def _state_path() -> Path:
     return dot_engine.get_data_dir() / "active_engine.json"
 
 
+def get_default_engine() -> str:
+    """Return configured default engine ('deepseek' when shards exist unless LUUVAN_DEFAULT_ENGINE=ollama)."""
+    raw = (os.environ.get("LUUVAN_DEFAULT_ENGINE") or "").strip().lower()
+    if raw in ("ollama", "qwen", "qwen4"):
+        return "ollama"
+    if raw in ("deepseek", "deepseek41", DEEPSEEK_MODEL_ID):
+        return "deepseek" if is_deepseek_available() else "ollama"
+    return "deepseek" if is_deepseek_available() else "ollama"
+
+
 def _default_state(qwen_model: str = DEFAULT_QWEN_MODEL) -> dict:
+    if is_deepseek_healthy(timeout=0.8) or (get_default_engine() == "deepseek" and is_deepseek_available()):
+        hw = detect_hardware_profile()
+        return {
+            "engine": "deepseek",
+            "target_engine": "deepseek",
+            "state": "ready",
+            "phase": f"Đang chạy DeepSeek-V4.1-Flash 748B ({hw['gpu_short']})",
+            "progress_pct": 100,
+            "model_id": DEEPSEEK_MODEL_ID,
+            "error": "",
+            "updated_at": _utc_iso(),
+            "updated_epoch": round(time.time(), 3),
+        }
     return {
         "engine": "ollama",
         "target_engine": "ollama",
@@ -1035,3 +1058,73 @@ def call_deepseek_once(
         timeout=timeout,
     )
     return str(res.get("content") or "")
+
+
+def warm_deepseek_prompt(timeout: float = 120.0) -> tuple[bool, float]:
+    """Send 1 minimal completion to warm RAM page cache & MoE buffers after cold DeepSeek launch."""
+    t0 = time.monotonic()
+    payload = json.dumps(
+        {
+            "model": DEEPSEEK_MODEL_ID,
+            "messages": [{"role": "user", "content": "ping"}],
+            "max_tokens": 4,
+            "stream": False,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        f"http://{DEEPSEEK_HOST}:{DEEPSEEK_PORT}/v1/chat/completions",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status == 200:
+                resp.read()
+                return True, round(time.monotonic() - t0, 2)
+            return False, round(time.monotonic() - t0, 2)
+    except Exception:
+        return False, round(time.monotonic() - t0, 2)
+
+
+def ensure_deepseek_running(
+    ollama_host: str = "127.0.0.1",
+    ollama_port: int = 11434,
+    qwen_model: str = DEFAULT_QWEN_MODEL,
+    warmup: bool = True,
+) -> dict:
+    """Ensure llama-server is running without restarting an already healthy instance."""
+    hw = detect_hardware_profile()
+    gpu_short = hw["gpu_short"]
+    tune = hw["deepseek_tuning"]
+    if is_deepseek_healthy(timeout=2.0):
+        _write_engine_state(
+            {
+                "engine": "deepseek",
+                "target_engine": "deepseek",
+                "state": "ready",
+                "phase": f"Đang chạy DeepSeek-V4.1-Flash 748B Turbo ({gpu_short}, -ncmoe {tune['ncmoe']})",
+                "progress_pct": 100,
+                "model_id": DEEPSEEK_MODEL_ID,
+                "error": "",
+            },
+            qwen_model,
+        )
+        return {"ok": True, "already_running": True, "warmed": False, "warm_sec": 0.0}
+
+    if not is_deepseek_available():
+        return {"ok": False, "already_running": False, "warmed": False, "error": "DeepSeek shards not found"}
+
+    _run_switch_to_deepseek(ollama_host, ollama_port, qwen_model)
+    ok = is_deepseek_healthy(timeout=2.0)
+    warm_ok, warm_sec = (False, 0.0)
+    if ok and warmup:
+        warm_ok, warm_sec = warm_deepseek_prompt()
+    return {
+        "ok": ok,
+        "already_running": False,
+        "warmed": warm_ok,
+        "warm_sec": warm_sec,
+        "error": "" if ok else "DeepSeek failed to reach healthy state",
+    }
