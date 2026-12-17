@@ -67,6 +67,16 @@ def resolve_deepseek_paths() -> tuple[Path, str, Path]:
     return bin_path, lib_dirs, model_path
 
 
+def resolve_deepseek_mmproj() -> Path | None:
+    """Return path to DeepSeek-V4.1 vision projector GGUF if present next to shards."""
+    _, _, model_path = resolve_deepseek_paths()
+    for name in ("mmproj-DeepSeek-V4.1-Flash-1214-BF16.gguf", "mmproj-BF16.gguf"):
+        cand = model_path.parent / name
+        if cand.is_file():
+            return cand
+    return None
+
+
 def _read_gpu_identity() -> tuple[str, int]:
     try:
         proc = subprocess.run(
@@ -591,6 +601,9 @@ def _run_switch_to_deepseek(ollama_host: str, ollama_port: int, qwen_model: str)
             "--host", DEEPSEEK_HOST,
             "--port", str(DEEPSEEK_PORT),
         ]
+        mmproj_path = resolve_deepseek_mmproj()
+        if mmproj_path is not None:
+            cmd.extend(["--mmproj", str(mmproj_path)])
         DEEPSEEK_LOG.parent.mkdir(parents=True, exist_ok=True)
         with open(DEEPSEEK_LOG, "wb") as lf:
             proc = subprocess.Popen(
@@ -814,7 +827,7 @@ def switch_engine(
     }
 
 
-def convert_messages_to_openai(messages: list[dict]) -> list[dict]:
+def convert_messages_to_openai(messages: list[dict], has_vision: bool = False) -> list[dict]:
     """Translate Luu Van / Ollama internal message list to OpenAI /v1/chat/completions schema."""
     out: list[dict] = []
     pending_call_ids: list[tuple[str, str]] = []
@@ -878,8 +891,18 @@ def convert_messages_to_openai(messages: list[dict]) -> list[dict]:
             continue
 
         content_str = str(msg.get("content") or "")
-        # DeepSeek llama-server currently runs without mmproj; guard images safely as text note
-        if role == "user" and isinstance(msg.get("images"), list) and msg.get("images"):
+        imgs = msg.get("images")
+        if role == "user" and isinstance(imgs, list) and imgs:
+            if has_vision:
+                parts: list[dict] = []
+                if content_str:
+                    parts.append({"type": "text", "text": content_str})
+                for im in imgs[:4]:
+                    if isinstance(im, str) and im.strip():
+                        url = im if im.startswith("data:") else f"data:image/jpeg;base64,{im}"
+                        parts.append({"type": "image_url", "image_url": {"url": url}})
+                out.append({"role": role, "content": parts if parts else content_str})
+                continue
             content_str = f"{content_str}\n\n[Ghi chú hệ thống: Người dùng có đính kèm ảnh; hiện engine DeepSeek-V4.1 chỉ đọc văn bản.]".strip()
         out.append({"role": role, "content": content_str})
 
@@ -902,13 +925,17 @@ def stream_deepseek_chat(
     think_flag: bool | None = None,
     on_delta=None,
     timeout: float = 300.0,
+    response_format: dict | None = None,
+    stop: object = None,
+    tool_choice: object = None,
 ) -> dict:
     """Stream /v1/chat/completions from llama-server and normalize text, thinking & tool calls."""
     opts = options if isinstance(options, dict) else {}
     max_ctx_cur = int(detect_hardware_profile()["deepseek_tuning"]["ctx"])
+    has_vision = resolve_deepseek_mmproj() is not None
     payload: dict = {
         "model": DEEPSEEK_MODEL_ID,
-        "messages": convert_messages_to_openai(messages),
+        "messages": convert_messages_to_openai(messages, has_vision=has_vision),
         "stream": True,
         "stream_options": {"include_usage": True},
         "cache_prompt": True,
@@ -920,6 +947,12 @@ def stream_deepseek_chat(
         payload["chat_template_kwargs"] = {"enable_thinking": bool(think_flag)}
     if tools:
         payload["tools"] = tools
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
+    if isinstance(response_format, dict) and response_format:
+        payload["response_format"] = response_format
+    if stop:
+        payload["stop"] = stop
 
     encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     conn = http.client.HTTPConnection(DEEPSEEK_HOST, DEEPSEEK_PORT, timeout=timeout)
@@ -927,8 +960,10 @@ def stream_deepseek_chat(
     content_parts: list[str] = []
     thinking_parts: list[str] = []
     tc_accum: dict[int, dict] = {}
+    prompt_tokens = 0
     eval_count = 0
     eval_duration_ns = 0
+    finish_reason = ""
 
     try:
         conn.request(
@@ -960,10 +995,15 @@ def stream_deepseek_chat(
                 continue
 
             usage = chunk.get("usage")
-            if isinstance(usage, dict) and usage.get("completion_tokens"):
-                eval_count = int(usage.get("completion_tokens") or 0)
+            if isinstance(usage, dict):
+                if usage.get("prompt_tokens"):
+                    prompt_tokens = int(usage.get("prompt_tokens") or 0)
+                if usage.get("completion_tokens"):
+                    eval_count = int(usage.get("completion_tokens") or 0)
             timings = chunk.get("timings")
             if isinstance(timings, dict):
+                if timings.get("prompt_n"):
+                    prompt_tokens = int(timings.get("prompt_n") or 0)
                 if timings.get("predicted_n"):
                     eval_count = int(timings.get("predicted_n") or 0)
                 if timings.get("predicted_ms"):
@@ -972,7 +1012,10 @@ def stream_deepseek_chat(
             choices = chunk.get("choices") or []
             if not choices:
                 continue
-            delta = choices[0].get("delta") if isinstance(choices[0], dict) else None
+            c0 = choices[0] if isinstance(choices[0], dict) else {}
+            if c0.get("finish_reason"):
+                finish_reason = str(c0["finish_reason"])
+            delta = c0.get("delta") if isinstance(c0, dict) else None
             if not isinstance(delta, dict):
                 continue
 
@@ -1037,8 +1080,10 @@ def stream_deepseek_chat(
         "content": "".join(content_parts),
         "thinking": "".join(thinking_parts),
         "tool_calls": tool_calls,
+        "prompt_tokens": prompt_tokens,
         "eval_count": eval_count,
         "eval_duration": eval_duration_ns,
+        "finish_reason": finish_reason or ("tool_calls" if tool_calls else "stop"),
     }
 
 

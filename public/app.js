@@ -100,7 +100,7 @@
     searchQuery: "",
     openAccordionKeys: new Set(),
     activeDrawer: null,
-    activeSnippetTab: "curl",
+    activeSnippetTab: "openai",
     studioOpen: false,
     studioTab: "ide",
     sidebarOpen: false,
@@ -239,8 +239,18 @@
     shareModelId: document.getElementById("shareModelId"),
     shareApiSnippet: document.getElementById("shareApiSnippet"),
     btnCopySnippet: document.getElementById("btnCopySnippet"),
-    tabCurl: document.getElementById("tabCurl"),
-    tabPython: document.getElementById("tabPython"),
+    apiUsageRequests: document.getElementById("apiUsageRequests"),
+    apiUsagePrompt: document.getElementById("apiUsagePrompt"),
+    apiUsageCompletion: document.getElementById("apiUsageCompletion"),
+    btnRefreshApiKeys: document.getElementById("btnRefreshApiKeys"),
+    apiKeyCreateForm: document.getElementById("apiKeyCreateForm"),
+    apiKeyNameInput: document.getElementById("apiKeyNameInput"),
+    apiKeyRpmSelect: document.getElementById("apiKeyRpmSelect"),
+    apiKeyAgenticCheck: document.getElementById("apiKeyAgenticCheck"),
+    apiKeyCreatedBox: document.getElementById("apiKeyCreatedBox"),
+    apiKeyCreatedValue: document.getElementById("apiKeyCreatedValue"),
+    btnCopyCreatedKey: document.getElementById("btnCopyCreatedKey"),
+    apiKeyList: document.getElementById("apiKeyList"),
 
     systemPrompt: document.getElementById("systemPrompt"),
     ctxSlider: document.getElementById("ctxSlider"),
@@ -615,7 +625,10 @@
     }
     state.activeDrawer = which;
     const panel = drawerPanelFor(which);
-    if (which === "api") updateShareFields();
+    if (which === "api") {
+      updateShareFields();
+      refreshApiKeys();
+    }
     if (which === "skills") {
       renderContextHud();
       renderSessionMemoryUi();
@@ -1175,7 +1188,7 @@
     return false;
   }
 
-  /* API & Chia sẻ Snippets */
+  /* API & Chia sẻ Snippets + Multi-Key Portal */
   function updateShareFields() {
     const origin = window.location.origin;
     const modelId = state.selectedModel || state.defaultModel;
@@ -1183,24 +1196,137 @@
     els.shareApiUrl.value = `${origin}/v1`;
     els.shareModelId.value = modelId;
 
-    if (state.activeSnippetTab === "python") {
+    const tab = state.activeSnippetTab || "openai";
+    if (tab === "codex") {
+      els.shareApiSnippet.textContent =
+        `# ~/.codex/config.toml (OpenAI Responses API)\n` +
+        `model_provider = "luuvan"\n` +
+        `model = "${modelId}"\n\n` +
+        `[model_providers.luuvan]\n` +
+        `name = "Luu Van AI"\n` +
+        `base_url = "${origin}/v1"\n` +
+        `env_key = "LUUVAN_API_KEY"\n` +
+        `wire_api = "responses"`;
+    } else if (tab === "claude") {
+      els.shareApiSnippet.textContent =
+        `# Claude Code CLI (Anthropic /v1/messages)\n` +
+        `export ANTHROPIC_BASE_URL="${origin}"\n` +
+        `export ANTHROPIC_AUTH_TOKEN="YOUR_ACCESS_KEY"\n` +
+        `export ANTHROPIC_MODEL="${modelId}"\n` +
+        `claude`;
+    } else if (tab === "gemini") {
+      els.shareApiSnippet.textContent =
+        `curl "${origin}/v1beta/models/${modelId}:generateContent" \\\n` +
+        `  -H "x-goog-api-key: YOUR_ACCESS_KEY" \\\n` +
+        `  -H "Content-Type: application/json" \\\n` +
+        `  -d '{"contents":[{"role":"user","parts":[{"text":"Chào Lưu Vân AI"}]}]}'`;
+    } else if (tab === "agentic") {
+      els.shareApiSnippet.textContent =
+        `curl "${origin}/v1/chat/completions" \\\n` +
+        `  -H "Authorization: Bearer YOUR_ACCESS_KEY" \\\n` +
+        `  -H "Content-Type: application/json" \\\n` +
+        `  -d '{"model":"${modelId}","effort_mode":"deep","luuvan_tools":"auto","messages":[{"role":"user","content":"Tìm tin mới về GPU NVIDIA hôm nay kèm link."}]}'`;
+    } else {
       els.shareApiSnippet.textContent =
         `from openai import OpenAI\n\n` +
         `client = OpenAI(\n` +
         `    base_url="${origin}/v1",\n` +
         `    api_key="YOUR_ACCESS_KEY",\n` +
-        `)\n\n` +
+        `)\n` +
         `resp = client.chat.completions.create(\n` +
         `    model="${modelId}",\n` +
         `    messages=[{"role": "user", "content": "Chào Lưu Vân AI"}],\n` +
         `)\n` +
         `print(resp.choices[0].message.content)`;
-    } else {
-      els.shareApiSnippet.textContent =
-        `curl ${origin}/v1/chat/completions \\\n` +
-        `  -H "Authorization: Bearer YOUR_ACCESS_KEY" \\\n` +
-        `  -H "Content-Type: application/json" \\\n` +
-        `  -d '{"model":"${modelId}","messages":[{"role":"user","content":"Chào Lưu Vân AI"}]}'`;
+    }
+  }
+
+  function renderApiKeysSummary(data) {
+    const totals = (data && data.totals) || {};
+    if (els.apiUsageRequests) els.apiUsageRequests.textContent = formatNumber(totals.requests || 0);
+    if (els.apiUsagePrompt) els.apiUsagePrompt.textContent = formatNumber(totals.prompt_tokens || 0);
+    if (els.apiUsageCompletion) els.apiUsageCompletion.textContent = formatNumber(totals.completion_tokens || 0);
+
+    if (!els.apiKeyList) return;
+    const keys = Array.isArray(data && data.keys) ? data.keys : [];
+    if (!keys.length) {
+      els.apiKeyList.innerHTML = `<div class="api-key-sub">Chưa tạo khóa API phụ nào. Tạo khóa phụ bên trên để chia sẻ giới hạn RPM theo từng ứng dụng.</div>`;
+      return;
+    }
+    els.apiKeyList.innerHTML = keys
+      .map((k) => {
+        const rev = Boolean(k.revoked);
+        const toolsLbl = k.allow_agentic_tools ? "47 Tools" : "Chat thuần";
+        const actionHtml = rev
+          ? `<span class="api-key-sub">Đã thu hồi</span>`
+          : `<button type="button" class="btn-mini" data-revoke-key="${MD.escapeHtml(k.id)}">Thu hồi</button>`;
+        return (
+          `<div class="api-key-item${rev ? " is-revoked" : ""}">` +
+            `<div class="api-key-meta">` +
+              `<span class="api-key-name">${MD.escapeHtml(k.name)} <span class="mono-input">(${MD.escapeHtml(k.key_prefix)})</span></span>` +
+              `<span class="api-key-sub num">${MD.escapeHtml(String(k.rpm_limit || 60))} req/p · ${toolsLbl} · ${formatNumber(k.requests || 0)} req · ${formatNumber((k.prompt_tokens || 0) + (k.completion_tokens || 0))} tok</span>` +
+            `</div>` +
+            actionHtml +
+          `</div>`
+        );
+      })
+      .join("");
+  }
+
+  async function refreshApiKeys() {
+    if (!els.apiKeyList) return;
+    try {
+      const r = await fetch("/api/keys");
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d && d.ok) renderApiKeysSummary(d);
+    } catch {
+      // ignore offline poll
+    }
+  }
+
+  async function createApiKeySubmit(e) {
+    e.preventDefault();
+    const name = els.apiKeyNameInput ? els.apiKeyNameInput.value.trim() : "";
+    if (!name) return;
+    const rpm = els.apiKeyRpmSelect ? Number(els.apiKeyRpmSelect.value) : 60;
+    const allowTools = els.apiKeyAgenticCheck ? Boolean(els.apiKeyAgenticCheck.checked) : true;
+    try {
+      const r = await fetch("/api/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, rpm_limit: rpm, allow_agentic_tools: allowTools }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        toast((d && d.error) || "Không thể tạo khóa API", "err");
+        return;
+      }
+      if (els.apiKeyNameInput) els.apiKeyNameInput.value = "";
+      await refreshApiKeys();
+      if (els.apiKeyCreatedBox && els.apiKeyCreatedValue && d.secret_once) {
+        els.apiKeyCreatedValue.value = d.secret_once;
+        els.apiKeyCreatedBox.hidden = false;
+      }
+      toast(`Đã tạo khóa phụ "${name}"`, "ok");
+    } catch {
+      toast("Lỗi mạng khi tạo khóa API", "err");
+    }
+  }
+
+  async function revokeApiKeyById(keyId) {
+    if (!keyId) return;
+    try {
+      const r = await fetch(`/api/keys/${encodeURIComponent(keyId)}`, { method: "DELETE" });
+      const d = await r.json();
+      if (r.ok && d.ok) {
+        await refreshApiKeys();
+        toast("Đã thu hồi khóa API phụ", "info");
+      } else {
+        toast((d && d.error) || "Không thể thu hồi khóa", "err");
+      }
+    } catch {
+      toast("Lỗi mạng khi thu hồi khóa", "err");
     }
   }
 
@@ -2646,13 +2772,30 @@
 
       const tabBtn = e.target.closest("[data-snippet-tab]");
       if (tabBtn) {
-        state.activeSnippetTab = tabBtn.dataset.snippetTab;
-        const isPy = state.activeSnippetTab === "python";
-        els.tabCurl.classList.toggle("is-active", !isPy);
-        els.tabCurl.setAttribute("aria-selected", String(!isPy));
-        els.tabPython.classList.toggle("is-active", isPy);
-        els.tabPython.setAttribute("aria-selected", String(isPy));
+        state.activeSnippetTab = tabBtn.dataset.snippetTab || "openai";
+        els.apiDrawer.querySelectorAll("[data-snippet-tab]").forEach((btn) => {
+          const act = btn.dataset.snippetTab === state.activeSnippetTab;
+          btn.classList.toggle("is-active", act);
+          btn.setAttribute("aria-selected", String(act));
+        });
         updateShareFields();
+        return;
+      }
+
+      const revokeBtn = e.target.closest("[data-revoke-key]");
+      if (revokeBtn) {
+        revokeApiKeyById(revokeBtn.dataset.revokeKey);
+      }
+    });
+
+    els.btnRefreshApiKeys?.addEventListener("click", refreshApiKeys);
+    els.apiKeyCreateForm?.addEventListener("submit", createApiKeySubmit);
+    els.btnCopyCreatedKey?.addEventListener("click", async () => {
+      if (els.apiKeyCreatedValue && (await copyToClipboard(els.apiKeyCreatedValue.value, "Đã sao chép khóa phụ"))) {
+        els.btnCopyCreatedKey.textContent = "Đã chép";
+        setTimeout(() => {
+          els.btnCopyCreatedKey.textContent = "Sao chép";
+        }, 1400);
       }
     });
 

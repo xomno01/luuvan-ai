@@ -23,6 +23,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import api_gateway
+import api_keys_engine
 import context_engine
 import dot_engine
 import engine_manager
@@ -240,7 +242,11 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header(
                 "Access-Control-Allow-Headers",
-                "Authorization, Content-Type, X-API-Key",
+                "Authorization, Content-Type, X-API-Key, x-api-key, x-goog-api-key, anthropic-version, anthropic-beta, openai-beta",
+            )
+            self.send_header(
+                "Access-Control-Expose-Headers",
+                "X-Request-Id, X-LuuVan-Model, X-LuuVan-Key-Id, X-LuuVan-Effort-Mode, X-LuuVan-Tool-Rounds, Retry-After",
             )
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 
@@ -367,12 +373,21 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         ).hexdigest()
         return hmac.compare_digest(sig, expected)
 
-    def _extract_bearer_or_key(self) -> str:
+    def _extract_bearer_or_key(self, raw_query: str = "", allow_query_key: bool = False) -> str:
         auth = self.headers.get("Authorization") or ""
         if auth.lower().startswith("bearer "):
             return auth[7:].strip()
-        xkey = self.headers.get("X-API-Key") or ""
-        return xkey.strip()
+        xkey = (self.headers.get("X-API-Key") or "").strip()
+        if xkey:
+            return xkey
+        gkey = (self.headers.get("x-goog-api-key") or "").strip()
+        if gkey:
+            return gkey
+        if allow_query_key and raw_query:
+            q_vals = urllib.parse.parse_qs(raw_query).get("key")
+            if q_vals and q_vals[0].strip():
+                return q_vals[0].strip()
+        return ""
 
     def _has_valid_api_key(self) -> bool:
         if self.preview_unlocked:
@@ -381,6 +396,35 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         if not candidate:
             return False
         return hmac.compare_digest(candidate, self.api_key)
+
+    def _authenticate_v1_request(self, path: str, raw_query: str = "") -> dict | None:
+        proto = "gemini" if path.startswith("/v1beta/") else ("anthropic" if path.startswith("/v1/messages") else "openai")
+        if self.preview_unlocked:
+            return {
+                "id": "master",
+                "name": "Master Key",
+                "is_master": True,
+                "rpm_limit": 0,
+                "allow_agentic_tools": True,
+            }
+        cand = self._extract_bearer_or_key(raw_query, allow_query_key=path.startswith("/v1beta/"))
+        key_info = api_keys_engine.authenticate_key(cand, self.api_key)
+        if key_info is None:
+            err_type = "authentication_error" if proto == "anthropic" else "invalid_api_key"
+            api_gateway.send_protocol_error(self, proto, 401, "Invalid or missing API key", err_type)
+            return None
+        allowed, retry_after = api_keys_engine.check_rate_limit(key_info)
+        if not allowed:
+            api_gateway.send_protocol_error(
+                self,
+                proto,
+                429,
+                f"Rate limit exceeded ({key_info['rpm_limit']} req/min). Retry in {retry_after}s.",
+                "rate_limit_error",
+                extra_headers={"Retry-After": str(retry_after)},
+            )
+            return None
+        return key_info
 
     def _has_valid_web_auth(self) -> bool:
         if self.preview_unlocked or self._has_valid_api_key():
@@ -448,7 +492,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:
         path = self.path.split("?", 1)[0]
-        if path.startswith("/v1/"):
+        if path.startswith(("/v1/", "/v1beta/")):
             self.send_response(204)
             self._send_security_headers(is_v1=True)
             self.send_header("Content-Length", "0")
@@ -499,7 +543,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             return
 
         if (
-            path in ("/api/skills", "/api/harness", "/api/engine/status")
+            path in ("/api/skills", "/api/harness", "/api/engine/status", "/api/keys")
             or path.startswith(
                 ("/api/workspace", "/api/browser", "/api/memory", "/api/dot", "/api/skills/", "/api/session/", "/api/harness/", "/api/engine/")
             )
@@ -512,27 +556,20 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Not found"})
             return
 
-        if path.startswith("/v1/"):
-            if not self._has_valid_api_key():
-                self._send_json(
-                    401,
-                    {
-                        "error": {
-                            "message": "Invalid or missing API key",
-                            "type": "invalid_request_error",
-                            "code": "invalid_api_key",
-                        }
-                    },
-                    is_v1=True,
-                )
+        if path.startswith(("/v1/", "/v1beta/")):
+            key_info = self._authenticate_v1_request(path, raw_query)
+            if key_info is None:
                 return
-            self._proxy_v1_get(path)
+            api_gateway.handle_api_get(self, path, raw_query, key_info)
             return
 
         self._serve_static(path)
 
     def do_POST(self) -> None:
-        path = self.path.split("?", 1)[0]
+        if "?" in self.path:
+            path, raw_query = self.path.split("?", 1)
+        else:
+            path, raw_query = self.path, ""
 
         if path == "/api/auth/login":
             ip = self._client_ip()
@@ -586,8 +623,11 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             self._handle_web_stream()
             return
 
-        if path.startswith(
-            ("/api/workspace", "/api/browser", "/api/memory", "/api/dot", "/api/approvals", "/api/skills/", "/api/session/", "/api/engine/", "/api/harness/")
+        if (
+            path == "/api/keys"
+            or path.startswith(
+                ("/api/workspace", "/api/browser", "/api/memory", "/api/dot", "/api/approvals", "/api/skills/", "/api/session/", "/api/engine/", "/api/harness/")
+            )
         ):
             if not self._has_valid_web_auth():
                 self._send_json(401, {"error": "Unauthorized"})
@@ -597,21 +637,11 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Not found"})
             return
 
-        if path in ("/v1/chat/completions", "/v1/completions"):
-            if not self._has_valid_api_key():
-                self._send_json(
-                    401,
-                    {
-                        "error": {
-                            "message": "Invalid or missing API key",
-                            "type": "invalid_request_error",
-                            "code": "invalid_api_key",
-                        }
-                    },
-                    is_v1=True,
-                )
+        if path.startswith(("/v1/", "/v1beta/")):
+            key_info = self._authenticate_v1_request(path, raw_query)
+            if key_info is None:
                 return
-            self._proxy_v1_post(path)
+            api_gateway.handle_api_post(self, path, raw_query, key_info, MAX_CHAT_BODY_BYTES)
             return
 
         self._send_json(404, {"error": "Not found"})
@@ -628,7 +658,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
 
     def do_DELETE(self) -> None:
         path, raw_query = self.path.split("?", 1) if "?" in self.path else (self.path, "")
-        if path.startswith(("/api/workspace", "/api/memory", "/api/dot", "/api/skills/", "/api/session/", "/api/harness/")):
+        if path.startswith(("/api/workspace", "/api/memory", "/api/dot", "/api/skills/", "/api/session/", "/api/harness/", "/api/keys/")):
             if not self._has_valid_web_auth():
                 self._send_json(401, {"error": "Unauthorized"})
                 return
@@ -966,6 +996,8 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         stream_to_client: bool = True,
         extra_system_patch: str = "",
         preamble_fn=None,
+        emit_sse_events: bool = True,
+        on_text_delta=None,
     ) -> dict:
         use_deepseek = engine_manager.is_deepseek_model(model)
         working = [dict(m) for m in base_messages]
@@ -982,6 +1014,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         final_thinking = ""
         last_done_chunk: dict = {}
         rounds_used = 0
+        prompt_tokens_total = 0
         preamble_sent = False
 
         for round_idx in range(max_rounds + 1):
@@ -996,6 +1029,8 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                     preamble_sent = True
 
                 def _on_ds_delta(cd: str, td: str) -> None:
+                    if callable(on_text_delta) and (cd or td):
+                        on_text_delta(cd, td)
                     if stream_to_client and (cd or td):
                         self._write_sse(
                             {
@@ -1024,6 +1059,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                 final_thinking = str(ds_res.get("thinking") or "")
                 round_content_parts.append(final_content)
                 round_tool_calls = ds_res.get("tool_calls") or []
+                prompt_tokens_total += int(ds_res.get("prompt_tokens") or 0)
                 last_done_chunk = {
                     "eval_count": int(ds_res.get("eval_count") or 0),
                     "eval_duration": int(ds_res.get("eval_duration") or 0),
@@ -1068,11 +1104,14 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                             round_content_parts.append(c_delta)
                         if t_delta:
                             round_thinking_parts.append(t_delta)
+                        if callable(on_text_delta) and (c_delta or t_delta):
+                            on_text_delta(c_delta, t_delta)
                         found_calls = extract_tool_calls(msg, round_idx, len(round_tool_calls))
                         if found_calls:
                             round_tool_calls.extend(found_calls)
                         if chunk.get("done"):
                             last_done_chunk = chunk
+                            prompt_tokens_total += int(chunk.get("prompt_eval_count") or 0)
                             break
                         if stream_to_client:
                             if found_calls:
@@ -1109,14 +1148,15 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                     call_id = tc["call_id"]
                     fn_name = tc["name"]
                     fn_args = tc["args"]
-                    self._write_sse(
-                        {
-                            "type": "tool_start",
-                            "call_id": call_id,
-                            "tool": fn_name,
-                            "args": fn_args,
-                        }
-                    )
+                    if emit_sse_events:
+                        self._write_sse(
+                            {
+                                "type": "tool_start",
+                                "call_id": call_id,
+                                "tool": fn_name,
+                                "args": fn_args,
+                            }
+                        )
                     res = self._execute_tool_with_hooks(
                         fn_name,
                         fn_args,
@@ -1126,7 +1166,8 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                         session_id,
                         hook_tracker,
                     )
-                    self._emit_tool_side_events(call_id, fn_name, fn_args, res, session_id)
+                    if emit_sse_events:
+                        self._emit_tool_side_events(call_id, fn_name, fn_args, res, session_id)
                     working.append(
                         {
                             "role": "tool",
@@ -1143,6 +1184,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             "thinking": final_thinking,
             "trajectory": hook_tracker.format_trajectory(),
             "last_done_chunk": last_done_chunk,
+            "prompt_tokens": prompt_tokens_total,
             "eval_count": int(last_done_chunk.get("eval_count") or 0),
             "eval_duration": int(last_done_chunk.get("eval_duration") or 0),
             "tool_rounds": rounds_used,

@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import urllib.parse
 
+import api_keys_engine
 import browser_engine
 import context_engine
 import dot_engine
@@ -335,6 +336,15 @@ def handle_studio_get(handler, path: str, raw_query: str) -> bool:
         handler._send_json(200, {"ok": True, **harness_engine.get_harness_state()})
         return True
 
+    if path == "/api/keys":
+        handler._send_json(200, {"ok": True, **api_keys_engine.list_keys_summary()})
+        return True
+
+    if len(parts) == 3 and parts[0] == "api" and parts[1] == "keys":
+        res = api_keys_engine.revoke_key(parts[2])
+        handler._send_json(200 if res.get("ok") else 404, res)
+        return True
+
     if sp := _session_path(path):
         sid, tail = sp
         if tail == ["context"]:
@@ -349,6 +359,19 @@ def handle_studio_get(handler, path: str, raw_query: str) -> bool:
 
 
 def handle_studio_post(handler, path: str) -> bool:
+    if path == "/api/keys":
+        try:
+            body = handler._read_json_body()
+            res = api_keys_engine.create_key(
+                str(body.get("name") or ""),
+                rpm_limit=body.get("rpm_limit", 60),
+                allow_agentic_tools=bool(body.get("allow_agentic_tools", True)),
+            )
+            handler._send_json(201 if res.get("ok") else 400, res)
+        except (ValueError, json.JSONDecodeError) as exc:
+            handler._send_json(400, {"ok": False, "error": str(exc)})
+        return True
+
     if path == "/api/workspaces":
         try:
             body = handler._read_json_body()
@@ -639,6 +662,11 @@ def handle_studio_post(handler, path: str) -> bool:
             handler._send_json(400, {"ok": False, "error": str(exc)})
         return True
 
+    if len(parts) == 3 and parts[0] == "api" and parts[1] == "keys":
+        res = api_keys_engine.revoke_key(parts[2])
+        handler._send_json(200 if res.get("ok") else 404, res)
+        return True
+
     if sp := _session_path(path):
         sid, tail = sp
         if tail == ["pin"]:
@@ -751,6 +779,11 @@ def handle_studio_delete(handler, path: str, raw_query: str) -> bool:
         res = harness_engine.delete_lesson(parts[3])
         status = 200 if res.get("ok") else 404
         handler._send_json(status, res)
+        return True
+
+    if len(parts) == 3 and parts[0] == "api" and parts[1] == "keys":
+        res = api_keys_engine.revoke_key(parts[2])
+        handler._send_json(200 if res.get("ok") else 404, res)
         return True
 
     if sp := _session_path(path):

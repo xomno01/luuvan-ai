@@ -812,7 +812,7 @@
     <div class="drawer-head">
       <div class="drawer-title-group">
         <h2 id="apiDrawerTitle" class="drawer-title">API &amp; Chia sẻ</h2>
-        <p class="drawer-sub">Tương thích chuẩn OpenAI cho Cursor, Cherry Studio và Python SDK.</p>
+        <p class="drawer-sub">Chuẩn OpenAI, Codex CLI, Claude Code (Anthropic), Gemini SDK &amp; 47 công cụ Agentic.</p>
       </div>
       <button type="button" class="btn-icon btn-close-drawer" data-close-drawer aria-label="Đóng bảng API">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -831,7 +831,7 @@
       </div>
 
       <div class="field-group">
-        <label for="shareApiUrl" class="field-label">OpenAI Base URL</label>
+        <label for="shareApiUrl" class="field-label">OpenAI / Codex Base URL</label>
         <div class="copy-row">
           <input id="shareApiUrl" type="text" readonly class="field-input mono-input">
           <button type="button" class="btn-secondary btn-copy-field" data-target="shareApiUrl">Sao chép</button>
@@ -839,7 +839,7 @@
       </div>
 
       <div class="field-group">
-        <label for="shareModelId" class="field-label">Model ID đang chọn</label>
+        <label for="shareModelId" class="field-label">Model ID đang chạy</label>
         <div class="copy-row">
           <input id="shareModelId" type="text" readonly class="field-input mono-input">
           <button type="button" class="btn-secondary btn-copy-field" data-target="shareModelId">Sao chép</button>
@@ -848,13 +848,68 @@
 
       <div class="field-group">
         <div class="snippet-header">
-          <div class="segmented-tabs" role="tablist" aria-label="Chọn ngôn ngữ mẫu gọi API">
-            <button id="tabCurl" type="button" role="tab" aria-selected="true" class="seg-tab is-active" data-snippet-tab="curl">curl</button>
-            <button id="tabPython" type="button" role="tab" aria-selected="false" class="seg-tab" data-snippet-tab="python">Python SDK</button>
+          <div class="segmented-tabs snippet-tabs-wrap" role="tablist" aria-label="Chọn giao thức mẫu gọi API">
+            <button id="tabOpenAI" type="button" role="tab" aria-selected="true" class="seg-tab is-active" data-snippet-tab="openai">OpenAI / Cursor</button>
+            <button id="tabCodex" type="button" role="tab" aria-selected="false" class="seg-tab" data-snippet-tab="codex">Codex CLI</button>
+            <button id="tabClaude" type="button" role="tab" aria-selected="false" class="seg-tab" data-snippet-tab="claude">Claude Code</button>
+            <button id="tabGemini" type="button" role="tab" aria-selected="false" class="seg-tab" data-snippet-tab="gemini">Gemini SDK</button>
+            <button id="tabAgentic" type="button" role="tab" aria-selected="false" class="seg-tab" data-snippet-tab="agentic">47 Tools API</button>
           </div>
           <button id="btnCopySnippet" type="button" class="btn-secondary btn-sm">Sao chép mã</button>
         </div>
         <pre id="shareApiSnippet" class="api-snippet"></pre>
+      </div>
+
+      <div class="field-group api-keys-section">
+        <div class="snippet-header">
+          <span class="field-label">Quản lý khóa API phụ (Quota &amp; Thống kê)</span>
+          <button id="btnRefreshApiKeys" type="button" class="btn-mini">Làm mới</button>
+        </div>
+
+        <div class="api-usage-strip">
+          <div class="api-usage-cell">
+            <span class="api-usage-k">Tổng Request</span>
+            <span id="apiUsageRequests" class="api-usage-v num">0</span>
+          </div>
+          <div class="api-usage-cell">
+            <span class="api-usage-k">Input Tokens</span>
+            <span id="apiUsagePrompt" class="api-usage-v num">0</span>
+          </div>
+          <div class="api-usage-cell">
+            <span class="api-usage-k">Output Tokens</span>
+            <span id="apiUsageCompletion" class="api-usage-v num">0</span>
+          </div>
+        </div>
+
+        <form id="apiKeyCreateForm" class="api-key-form">
+          <label for="apiKeyNameInput" class="visually-hidden">Tên ứng dụng hoặc người nhận khóa phụ</label>
+          <input id="apiKeyNameInput" type="text" class="field-input" placeholder="Tên gợi nhớ (vd: Claude Code, Máy bạn...)" maxlength="64" required>
+          <div class="api-key-form-row">
+            <label for="apiKeyRpmSelect" class="visually-hidden">Giới hạn request mỗi phút</label>
+            <select id="apiKeyRpmSelect" class="field-select api-rpm-select">
+              <option value="30">30 req/phút</option>
+              <option value="60" selected>60 req/phút</option>
+              <option value="120">120 req/phút</option>
+              <option value="300">300 req/phút</option>
+            </select>
+            <label class="api-check-label">
+              <input id="apiKeyAgenticCheck" type="checkbox" class="field-checkbox" checked>
+              <span>47 Tools</span>
+            </label>
+            <button id="btnCreateApiKey" type="submit" class="btn-secondary btn-sm">Tạo khóa phụ</button>
+          </div>
+        </form>
+
+        <div id="apiKeyCreatedBox" class="api-created-reveal" hidden>
+          <span class="api-created-note">Khóa API mới (chỉ hiện 1 lần duy nhất, hãy lưu lại ngay):</span>
+          <div class="copy-row">
+            <label for="apiKeyCreatedValue" class="visually-hidden">Giá trị khóa API mới tạo</label>
+            <input id="apiKeyCreatedValue" type="text" readonly class="field-input mono-input">
+            <button id="btnCopyCreatedKey" type="button" class="btn-secondary btn-sm">Sao chép</button>
+          </div>
+        </div>
+
+        <div id="apiKeyList" class="api-key-list"></div>
       </div>
     </div>
   </aside>

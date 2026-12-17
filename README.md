@@ -1,21 +1,25 @@
-# Lưu Vân AI (v7.1)
+# Lưu Vân AI (v7.2)
 
-Bàn làm việc AI toàn năng tự host trên GPU riêng (tối ưu cho **Google Colab G4 RTX PRO 6000 96 GB** & **A100 80 GB** + Cloudflare Pages Edge Proxy),
+Bàn làm việc AI & API Gateway đa giao thức tự host trên GPU riêng (tối ưu cho **Google Colab G4 RTX PRO 6000 96 GB** & **A100 80 GB** + Cloudflare Pages Edge Proxy),
 tích hợp IDE đa tệp (`ide_multi_edit`, `ws_git`, `ws_find_files`), bộ **Văn phòng & Doanh nghiệp** (`office_create_docx`, `office_create_xlsx` công thức thật,
 `office_create_pdf` Unicode, `office_create_slides` 16:9, `data_analyze_file`), **36 kỹ năng đa vai trò** (Dev, CEO, Marketing, Copywriting, Excel, HR, PM),
 **5 mức tốc độ / độ kỹ** (`Nhanh`, `Vừa`, `Đợi chút`, `Hơi lâu á`, `Ngủ 1 giấc đi`) kết hợp **1 / 2 / 3 Agent** (`/swarm`), nạp sẵn **DeepSeek-V4.1-Flash 748B Turbo ↔ Qwen 4 35B**, Trình duyệt Playwright, Lập lịch Dot 24/7 và lõi **Google Harness²**.
 
-## Nâng cấp nổi bật ở v7.1
-- **5 chế độ tốc độ & độ sâu (`multi_agent_engine.py`, `tools_engine.py`, `server.py`):**
-  - `Nhanh` (`fast`): trả lời trực tiếp 1 lượt, tắt thinking, bỏ danh mục skill/lesson dài, tối ưu schema công cụ gọn.
-  - `Vừa` (`balanced`): cân bằng tốc độ và độ chuẩn cho tác vụ hằng ngày (1 Agent, tối đa 6 vòng công cụ).
-  - `Đợi chút` (`deep`): bật chuỗi suy luận sâu (`think=true`), nạp đủ kỹ năng và bài học Harness² (tối đa 12 vòng).
-  - `Hơi lâu á` (`thorough`): 2 Agents phối hợp (Thực thi → Phản biện & Kiểm chứng → Tổng hợp).
-  - `Ngủ 1 giấc đi` (`max`): Hội đồng 3 chuyên gia (`multi_3`, tối đa 18 vòng công cụ) + Harness² đầy đủ.
-- **Khung soạn thảo 1 hàng hiện đại (`public/index.html`, `public/styles.css`, `public/harness_ui.js`):**
-  - Thanh công cụ gọn trên 1 hàng ngang duy nhất cho cả Desktop và Mobile (`375px`), kèm popover chọn 5 mức xử lý đồng bộ trạng thái suy luận.
-- **Giữ DeepSeek-V4.1 luôn nạp sẵn (`engine_manager.py`, `colab_start_luuvan.py`, `colab_watchdog.py`):**
-  - Hỗ trợ `LUUVAN_DEFAULT_ENGINE=deepseek`, self-healing watchdog có busy-guard bảo vệ `llama-server` đang chạy, hot-reload không khởi động lại model.
+## Nâng cấp nổi bật ở v7.2 (Pro Multi-Protocol API Gateway)
+- **Đa giao thức chuẩn công nghiệp (`api_gateway.py`, `functions/v1beta/[[path]].js`, `edge/proxy.js`):**
+  - **OpenAI Chat / Completions / Embeddings** (`/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`): tự định tuyến alias client ngoài (`gpt-*`, `claude-*`, `codex*`, `gemini-*`, `auto`) về engine đang chạy trên GPU, bảo vệ chống va chạm VRAM (`409 Conflict`), hỗ trợ `reasoning_effort`, tool calling và `stream_options.include_usage`.
+  - **OpenAI Responses API** (`/v1/responses` stream & non-stream + `function_call` / `function_call_output`): cắm thẳng vào **Codex CLI** và OpenAI Agents SDK.
+  - **Anthropic Messages API** (`/v1/messages`, `/v1/messages/count_tokens` + `tool_use` / `tool_result` / `thinking`): cắm thẳng vào **Claude Code CLI** và Anthropic SDK.
+  - **Google Gemini API** (`/v1beta/models`, `:generateContent`, `:streamGenerateContent`, hỗ trợ header `x-goog-api-key`, query `?key=`, `functionDeclarations` và `thinkingConfig`).
+- **Server-Side 47 Tools Agentic API:** Bất kỳ client `/v1/*` hay `/v1beta/*` nào cũng có thể gọi 47 công cụ server-side, 36 Skills, `effort_mode`, `agent_mode` và Harness² thông qua `luuvan_tools: "auto" | "all" | [...]` hoặc `luuvan_agent: true`.
+- **Quản lý Multi-Key RBAC, Rate Limit & Telemetry (`api_keys_engine.py`, `GET/POST/DELETE /api/keys`):**
+  - Cấp khóa phụ `lv-ak-...` chỉ hiện 1 lần, lưu bằng mã băm SHA-256 + tiền tố ẩn trong `api_keys.json`.
+  - **Least Privilege:** Khóa phụ chỉ gọi được `/v1/*` và `/v1beta/*` (chặn `401` mọi route quản trị `/api/*`), có giới hạn RPM sliding-window (`429 Retry-After`) và thống kê token theo từng khóa ngay trong ngăn **API & Chia sẻ**.
+
+## Tính năng cốt lõi từ v7.1
+- **5 chế độ tốc độ & độ sâu (`multi_agent_engine.py`, `tools_engine.py`, `server.py`):** `Nhanh` (`fast`), `Vừa` (`balanced`), `Đợi chút` (`deep`), `Hơi lâu á` (`thorough`, 2 Agents), `Ngủ 1 giấc đi` (`max`, 3 Agents).
+- **Khung soạn thảo 1 hàng hiện đại (`public/index.html`, `public/styles.css`, `public/harness_ui.js`):** tối ưu cho Desktop và Mobile (`375px`).
+- **Giữ DeepSeek-V4.1 luôn nạp sẵn (`engine_manager.py`, `colab_start_luuvan.py`, `colab_watchdog.py`).**
 
 ## Thiết lập nhanh (Bản sạch / Open Source)
 1. Sao chép mẫu biến môi trường và tự điền key/secret của riêng bạn:

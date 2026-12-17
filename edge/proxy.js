@@ -8,7 +8,8 @@ export const ORIGIN_UPDATED_KEY = "backend_updated_at";
 
 export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type, X-API-Key",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, X-API-Key, x-api-key, x-goog-api-key, anthropic-version, anthropic-beta, openai-beta",
+  "Access-Control-Expose-Headers": "X-Request-Id, X-LuuVan-Model, X-LuuVan-Key-Id, X-LuuVan-Effort-Mode, X-LuuVan-Tool-Rounds, Retry-After",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
@@ -27,6 +28,10 @@ const SAFE_REQUEST_HEADERS = [
   "cookie",
   "origin",
   "x-api-key",
+  "x-goog-api-key",
+  "anthropic-version",
+  "anthropic-beta",
+  "openai-beta",
   "user-agent",
 ];
 
