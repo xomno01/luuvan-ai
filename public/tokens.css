@@ -1,0 +1,256 @@
+:root {
+  color-scheme: dark;
+
+  /* Spacing scale (strict 4px grid) */
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-md2: 20px;
+  --space-lg: 24px;
+  --space-lg2: 32px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+
+  /* Type scale */
+  --text-xs: 0.75rem;
+  --text-label: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.96875rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-display: 2.5rem;
+  --text-section: 1.375rem;
+  --text-title: 1rem;
+  --text-lead: 1rem;
+
+  /* Exponential ease-out curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 120ms;
+  --dur-micro: 150ms;
+  --dur-short: 200ms;
+  --dur-drawer: 280ms;
+  --dur-toast: 320ms;
+
+  /* Layout dimensions */
+  --container: 1440px;
+  --gutter: 24px;
+  --gap-columns: 24px;
+  --sidebar-w: 268px;
+  --header-h: 52px;
+  --drawer-w: 440px;
+  --skills-drawer-w: 500px;
+  --chat-max: 780px;
+  --prose-max: 68ch;
+  --ctrl-h: 38px;
+  --ctrl-sm: 32px;
+  --icon-sz: 16px;
+  --thumb-sz: 56px;
+
+  /* Z-index hierarchy */
+  --z-canvas: 0;
+  --z-base: 1;
+  --z-raised: 10;
+  --z-sticky: 100;
+  --z-popover: 160;
+  --z-scrim: 240;
+  --z-sidebar: 250;
+  --z-drawer: 260;
+  --z-palette: 320;
+  --z-modal: 400;
+  --z-toast: 500;
+
+  /* Default Dark Theme: Vantage Spatial Engineering (Blue-Black Ground + Electric Lime Signal) */
+  --color-paper: oklch(13.5% 0.012 235);
+  --color-paper-2: oklch(17% 0.014 235);
+  --color-paper-3: oklch(21% 0.016 235);
+  --color-slot: oklch(21% 0.016 235);
+
+  --point-lo: oklch(42% 0.04 245);
+  --point-mid: oklch(70% 0.04 232);
+  --point-hi: oklch(96% 0.02 215);
+
+  --color-surface-glass: oklch(15% 0.014 235 / 0.72);
+  --color-surface-glass-strong: oklch(16.5% 0.014 235 / 0.86);
+  --color-surface-topbar: oklch(13.5% 0.012 235 / 0.76);
+  --color-surface-sidebar: oklch(14.5% 0.013 235 / 0.82);
+  --color-surface-studio: oklch(14% 0.013 235 / 0.94);
+  --color-surface-code: oklch(12.5% 0.012 235);
+  --color-surface-user: oklch(19.5% 0.015 235 / 0.88);
+
+  --color-ink: oklch(95% 0.006 230);
+  --color-ink-2: oklch(82% 0.012 230);
+  --color-muted: oklch(66% 0.016 230);
+
+  --color-rule: oklch(27% 0.014 235);
+  --color-rule-2: oklch(34% 0.016 235);
+  --color-border: var(--color-rule);
+  --color-border-strong: var(--color-rule-2);
+  --color-border-top: oklch(31% 0.015 235);
+  --color-field-edge: oklch(58% 0.014 235);
+
+  /* Electric Lime Signal (Found / Live / Primary CTA only) */
+  --color-accent: oklch(89% 0.19 126);
+  --color-accent-hi: oklch(93% 0.17 126);
+  --color-accent-soft: oklch(89% 0.19 126 / 0.12);
+  --color-accent-border: oklch(89% 0.19 126 / 0.42);
+  --color-accent-ink: oklch(19% 0.04 126);
+  --color-focus: oklch(89% 0.19 126);
+
+  --color-btn-primary: var(--color-accent);
+  --color-btn-primary-hi: var(--color-accent-hi);
+  --color-btn-primary-ink: var(--color-accent-ink);
+
+  --color-live: oklch(82% 0.17 135);
+  --color-live-soft: oklch(82% 0.17 135 / 0.12);
+  --color-live-border: oklch(82% 0.17 135 / 0.36);
+
+  --color-info: oklch(76% 0.10 230);
+  --color-info-soft: oklch(76% 0.10 230 / 0.12);
+  --color-info-border: oklch(76% 0.10 230 / 0.34);
+
+  --color-warn: oklch(82% 0.14 82);
+  --color-warn-soft: oklch(82% 0.14 82 / 0.14);
+  --color-warn-border: oklch(82% 0.14 82 / 0.38);
+
+  --color-danger: oklch(72% 0.16 24);
+  --color-danger-soft: oklch(23% 0.04 24);
+  --color-danger-border: oklch(72% 0.16 24 / 0.42);
+  --color-badge-danger-bg: oklch(52% 0.17 24);
+  --color-on-danger: oklch(98.8% 0.003 230);
+
+  --color-diff-add-bg: oklch(82% 0.17 135 / 0.14);
+  --color-diff-del-bg: oklch(72% 0.16 24 / 0.15);
+
+  --color-scrim: oklch(8% 0.012 235 / 0.68);
+  --color-auth-scrim: oklch(13.5% 0.012 235 / 0.34);
+  --color-selection: oklch(89% 0.19 126 / 0.22);
+  --color-cm-activeline: oklch(20.5% 0.015 235);
+  --color-sandbox-bg: oklch(98.5% 0.004 235);
+  --color-vram-track: oklch(25% 0.014 235);
+
+  /* Code syntax highlighting tokens (Dark) */
+  --syn-kw: oklch(86% 0.15 126);
+  --syn-str: oklch(80% 0.12 162);
+  --syn-num: oklch(83% 0.12 85);
+  --syn-fn: oklch(80% 0.10 225);
+  --syn-com: oklch(62% 0.014 230);
+  --syn-type: oklch(81% 0.09 195);
+
+  /* Flat architectural depth per Vantage; restrained shadows only on floating sheets */
+  --shadow-sm: none;
+  --shadow-card: none;
+  --shadow-auth: 0 12px 18px -6px oklch(4% 0.012 235 / 0.55);
+  --shadow-composer: 0 8px 16px -6px oklch(4% 0.012 235 / 0.45);
+  --shadow-panel: 0 12px 18px -6px oklch(4% 0.012 235 / 0.55);
+  --shadow-toast: 0 8px 14px -4px oklch(4% 0.012 235 / 0.5);
+
+  /* Typography */
+  --font-display: "Geologica", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Geologica", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Geometry */
+  --radius-card: 4px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-dock: 8px;
+  --radius-pill: 999px;
+  --rule-hair: 1px;
+  --tick: 10px;
+  --tracking-display: -0.035em;
+  --display-weight: 300;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Vantage Daylight Survey: Cool Survey Grey-White + Steel-Slate Ink + High-Contrast Forest-Lime Signal */
+  --color-paper: oklch(96.5% 0.006 235);
+  --color-paper-2: oklch(99.2% 0.003 235);
+  --color-paper-3: oklch(93.5% 0.008 235);
+  --color-slot: oklch(93.5% 0.008 235);
+
+  --point-lo: oklch(56% 0.03 235);
+  --point-mid: oklch(38% 0.04 235);
+  --point-hi: oklch(18% 0.04 235);
+
+  --color-surface-glass: oklch(98.8% 0.004 235 / 0.78);
+  --color-surface-glass-strong: oklch(99.2% 0.003 235 / 0.92);
+  --color-surface-topbar: oklch(96.8% 0.005 235 / 0.82);
+  --color-surface-sidebar: oklch(95.2% 0.007 235 / 0.88);
+  --color-surface-studio: oklch(97% 0.005 235 / 0.96);
+  --color-surface-code: oklch(95.4% 0.006 235);
+  --color-surface-user: oklch(94.2% 0.008 235 / 0.92);
+
+  --color-ink: oklch(18% 0.016 235);
+  --color-ink-2: oklch(30% 0.016 235);
+  --color-muted: oklch(45% 0.016 235);
+
+  --color-rule: oklch(86% 0.008 235);
+  --color-rule-2: oklch(76% 0.012 235);
+  --color-border: var(--color-rule);
+  --color-border-strong: var(--color-rule-2);
+  --color-border-top: oklch(99.2% 0.003 235);
+  --color-field-edge: oklch(52% 0.016 235);
+
+  --color-accent: oklch(42% 0.135 130);
+  --color-accent-hi: oklch(36% 0.135 130);
+  --color-accent-soft: oklch(42% 0.135 130 / 0.10);
+  --color-accent-border: oklch(42% 0.135 130 / 0.38);
+  --color-accent-ink: oklch(98.5% 0.005 130);
+  --color-focus: oklch(42% 0.135 130);
+
+  --color-btn-primary: var(--color-accent);
+  --color-btn-primary-hi: var(--color-accent-hi);
+  --color-btn-primary-ink: var(--color-accent-ink);
+
+  --color-live: oklch(41% 0.13 145);
+  --color-live-soft: oklch(41% 0.13 145 / 0.10);
+  --color-live-border: oklch(41% 0.13 145 / 0.34);
+
+  --color-info: oklch(45% 0.12 240);
+  --color-info-soft: oklch(45% 0.12 240 / 0.10);
+  --color-info-border: oklch(45% 0.12 240 / 0.32);
+
+  --color-warn: oklch(48% 0.14 75);
+  --color-warn-soft: oklch(48% 0.14 75 / 0.10);
+  --color-warn-border: oklch(48% 0.14 75 / 0.34);
+
+  --color-danger: oklch(47% 0.175 24);
+  --color-danger-soft: oklch(94.5% 0.025 24);
+  --color-danger-border: oklch(47% 0.175 24 / 0.36);
+  --color-badge-danger-bg: oklch(47% 0.175 24);
+  --color-on-danger: oklch(98.8% 0.003 230);
+
+  --color-diff-add-bg: oklch(41% 0.13 145 / 0.12);
+  --color-diff-del-bg: oklch(47% 0.175 24 / 0.12);
+
+  --color-scrim: oklch(18% 0.016 235 / 0.34);
+  --color-auth-scrim: oklch(96.5% 0.006 235 / 0.42);
+  --color-selection: oklch(42% 0.135 130 / 0.16);
+  --color-cm-activeline: oklch(93.5% 0.008 235);
+  --color-sandbox-bg: oklch(99.2% 0.003 235);
+  --color-vram-track: oklch(86% 0.008 235);
+
+  /* Code syntax highlighting tokens (Light) */
+  --syn-kw: oklch(42% 0.135 130);
+  --syn-str: oklch(40% 0.12 162);
+  --syn-num: oklch(46% 0.13 55);
+  --syn-fn: oklch(42% 0.13 240);
+  --syn-com: oklch(48% 0.012 235);
+  --syn-type: oklch(43% 0.11 198);
+
+  --shadow-sm: none;
+  --shadow-card: none;
+  --shadow-auth: 0 8px 18px -6px oklch(18% 0.016 235 / 0.12);
+  --shadow-composer: 0 4px 14px -4px oklch(18% 0.016 235 / 0.08);
+  --shadow-panel: 0 10px 18px -6px oklch(18% 0.016 235 / 0.14);
+  --shadow-toast: 0 6px 14px -4px oklch(18% 0.016 235 / 0.12);
+}

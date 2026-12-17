@@ -1,0 +1,20 @@
+# Strictly ignore secrets, local runtime state, and build outputs
+.env
+*.env
+.env.*
+!.env.example
+luuvan_secret.env
+config/
+.wrangler/
+dist/
+__pycache__/
+*.py[cod]
+*$py.class
+.hallmark/
+public/.hallmark/
+_local_data/
+_local_workspaces/
+*.pem
+*.key
+*.log
+node_modules/

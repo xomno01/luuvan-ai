@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lưu Vân AI</title>
+  <meta name="description" content="Lưu Vân AI, bàn làm việc AI tự host trên GPU riêng NVIDIA A100 80 GB với IDE CodeMirror, Canvas trực tiếp và trình duyệt tự động.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none'%3E%3Crect width='48' height='48' rx='8' fill='%230b0f14'/%3E%3Cpath d='M24 8L38 16V32L24 40L10 32V16L24 8Z' stroke='%23c8f542' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M17 25.5C17 22.8 19.1 20.6 21.7 20.6C22.7 19 24.4 18 26.4 18C29.4 18 31.8 20.3 32 23.2C33.5 23.7 34.6 25.1 34.6 26.7C34.6 28.8 32.9 30.4 30.8 30.4H19.9C18.3 30.4 17 29.1 17 27.5V25.5Z' fill='%23eef3f7' fill-opacity='0.92'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geologica:wght,CRSV,SHRP@200..600,0,0..100&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./vendor/codemirror.bundle.css">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+  <canvas id="vantageCanvas" class="vantage-canvas" aria-hidden="true"></canvas>
+
+  <!-- Architectural Lock Screen -->
+  <section id="authOverlay" class="auth-overlay" aria-label="Đăng nhập Lưu Vân AI" hidden>
+    <div id="authCard" class="auth-sheet ticks">
+      <div class="auth-brand">
+        <div class="crest-frame crest-frame-lg" aria-hidden="true">
+          <svg class="brand-crest" width="28" height="28" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <path d="M24 5L40 14.5V33.5L24 43L8 33.5V14.5L24 5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M16 25.5C16 22.4 18.4 20 21.4 20C22.4 18.2 24.4 17 26.7 17C30.1 17 32.8 19.6 33 22.9C34.8 23.4 36 25 36 26.8C36 29.1 34.2 31 31.8 31H19.4C17.5 31 16 29.5 16 27.6V25.5Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <h2 class="auth-title">Lưu Vân AI</h2>
+        <p id="authHostLabel" class="auth-host-line" role="status">Host local / NVIDIA A100 80 GB</p>
+        <p class="auth-sub">Nhập mã truy cập riêng để mở bàn làm việc AI trên phần cứng cục bộ.</p>
+      </div>
+
+      <form id="authForm" class="auth-form">
+        <div class="field-group">
+          <label for="authKeyInput" class="field-label">Mã truy cập (Access Key)</label>
+          <div class="password-wrap">
+            <input id="authKeyInput" type="password" class="field-input password-input" placeholder="Nhập mã lv-sk-…" autocomplete="current-password" required>
+            <button id="btnToggleKeyVis" type="button" class="btn-icon password-toggle" aria-label="Hiện hoặc ẩn mã truy cập">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <p id="authError" class="auth-error" role="alert" hidden></p>
+        <button id="btnLogin" type="submit" class="btn-primary btn-login">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2"/>
+            <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
+          </svg>
+          <span>Mở khóa Lưu Vân AI</span>
+        </button>
+      </form>
+
+      <p class="auth-foot">Lưu Vân AI vận hành trực tiếp trên GPU riêng, lịch sử lưu cục bộ trên trình duyệt.</p>
+    </div>
+  </section>
+
+  <!-- Main Application Shell -->
+  <div id="appShell" class="app-shell">
+    <div id="sidebarScrim" class="overlay-scrim" hidden></div>
+
+    <aside id="sidebar" class="sidebar" hidden aria-label="Thanh điều hướng hội thoại Lưu Vân AI">
+      <div class="sidebar-head">
+        <div class="brand-row">
+          <div class="crest-frame" aria-hidden="true">
+            <svg class="brand-crest" width="18" height="18" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+              <path d="M24 5L40 14.5V33.5L24 43L8 33.5V14.5L24 5Z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/>
+              <path d="M16 25.5C16 22.4 18.4 20 21.4 20C22.4 18.2 24.4 17 26.7 17C30.1 17 32.8 19.6 33 22.9C34.8 23.4 36 25 36 26.8C36 29.1 34.2 31 31.8 31H19.4C17.5 31 16 29.5 16 27.6V25.5Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="brand-meta">
+            <span class="brand-mark">Lưu Vân AI</span>
+            <span class="brand-host">Host local / GPU riêng</span>
+          </div>
+        </div>
+
+        <button id="btnNewChat" type="button" class="btn-new-chat">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>Cuộc trò chuyện mới</span>
+        </button>
+      </div>
+
+      <div class="sidebar-search">
+        <label for="searchChats" class="visually-hidden">Tìm kiếm cuộc trò chuyện</label>
+        <div class="search-field-wrap">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input id="searchChats" type="search" class="field-input search-input" placeholder="Tìm hội thoại…" autocomplete="off">
+        </div>
+      </div>
+
+      <nav id="chatList" class="chat-list" aria-label="Lịch sử hội thoại trên trình duyệt"></nav>
+
+      <!-- Live A100 GPU Telemetry HUD -->
+      <div id="telemetryHud" class="sidebar-foot" aria-label="Thông số phần cứng GPU cục bộ">
+        <div class="hud-head">
+          <span id="runtimeStateWrap" class="hud-status" role="status">
+            <span id="runtimeDot" class="live-dot" aria-hidden="true"></span>
+            <span id="runtimeState">Đang kiểm tra…</span>
+          </span>
+          <span id="runtimeCtxBadge" class="hud-ctx num">64K ctx</span>
+        </div>
+
+        <div class="hud-gpu-name" id="runtimeGpu">GPU riêng / NVIDIA A100 80 GB</div>
+
+        <div class="hud-vram-block">
+          <div class="hud-vram-labels">
+            <span class="hud-muted">VRAM GPU</span>
+            <span id="runtimeVram" class="hud-val num">Đang đọc…</span>
+          </div>
+          <div class="vram-track" role="progressbar" aria-label="Dung lượng VRAM đang sử dụng" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="vramProgress">
+            <div id="vramBarFill" class="vram-fill"></div>
+          </div>
+        </div>
+
+        <div id="runtimeMetricsRow" class="hud-metrics">
+          <div class="hud-metric-cell">
+            <span class="hud-muted">Tải GPU</span>
+            <span id="runtimeUtil" class="hud-val num">0%</span>
+          </div>
+          <div class="hud-metric-cell">
+            <span class="hud-muted">Nhiệt độ</span>
+            <span id="runtimeTemp" class="hud-val num">0°C</span>
+          </div>
+        </div>
+
+        <div class="sidebar-foot-actions">
+          <button id="btnExportChats" type="button" class="btn-ghost btn-foot">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>Xuất JSON</span>
+          </button>
+          <button id="btnLogout" type="button" class="btn-ghost btn-foot">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+            <span>Khóa phiên</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div id="workspace" class="workspace is-empty">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btnToggleSidebar" type="button" class="btn-icon" aria-label="Đóng hoặc mở thanh bên" aria-expanded="false">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2"/>
+              <path d="M9 4v16"/>
+            </svg>
+          </button>
+          <div class="topbar-brand-group">
+            <h1 id="activeChatTitle" class="topbar-title">Lưu Vân AI</h1>
+            <span id="topbarHostChip" class="topbar-host-text" role="status">Host local / A100 80 GB</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div id="engineSwitchGroup" class="engine-switch" role="group" aria-label="Chọn Engine chạy trên GPU A100">
+            <button id="btnEngineQwen" type="button" class="engine-switch-btn is-active" aria-pressed="true" title="Qwen 4 35B UD-Q8_K_XL (100% GPU, 55.8 tok/s)">Qwen 4</button>
+            <button id="btnEngineDeepSeek" type="button" class="engine-switch-btn" aria-pressed="false" disabled title="DeepSeek-V4.1-Flash 748B Uncensored">DeepSeek V4.1</button>
+          </div>
+
+          <div class="model-picker">
+            <label for="modelSelect" class="visually-hidden">Chọn mô hình AI</label>
+            <select id="modelSelect" class="field-select model-select">
+              <option value="">Đang tải mô hình…</option>
+            </select>
+          </div>
+
+          <button id="btnToggleStudio" type="button" class="btn-ghost btn-studio-toggle" aria-label="Mở hoặc đóng Studio IDE và Canvas" aria-expanded="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <path d="M12 3v18"/>
+            </svg>
+            <span class="topbar-btn-label">Studio</span>
+          </button>
+
+          <button id="btnToggleSkills" type="button" class="btn-ghost" aria-label="Mở bảng kỹ năng và bộ nhớ phiên" aria-expanded="false" aria-controls="skillsDrawer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+            </svg>
+            <span class="topbar-btn-label">Skills (<span id="skillsCountBadge" class="num">28</span>)</span>
+          </button>
+
+          <button id="btnCommandPalette" type="button" class="btn-ghost topbar-cmd-btn" aria-label="Mở bảng lệnh nhanh">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/>
+            </svg>
+            <span class="topbar-btn-label">Lệnh</span>
+            <kbd class="kbd-chip">Ctrl K</kbd>
+          </button>
+
+          <button id="btnToggleApi" type="button" class="btn-ghost" aria-label="API và chia sẻ" aria-expanded="false" aria-controls="apiDrawer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+            </svg>
+            <span id="apiBtnLabel" class="topbar-btn-label">API</span>
+          </button>
+
+          <button id="btnToggleSettings" type="button" class="btn-ghost" aria-label="Tham số mô hình" aria-expanded="false" aria-controls="settingsDrawer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" y1="21" x2="4" y2="14"/>
+              <line x1="4" y1="10" x2="4" y2="3"/>
+              <line x1="12" y1="21" x2="12" y2="12"/>
+              <line x1="12" y1="8" x2="12" y2="3"/>
+              <line x1="20" y1="21" x2="20" y2="16"/>
+              <line x1="20" y1="12" x2="20" y2="3"/>
+              <line x1="1" y1="14" x2="7" y2="14"/>
+              <line x1="9" y1="8" x2="15" y2="8"/>
+              <line x1="17" y1="16" x2="23" y2="16"/>
+            </svg>
+            <span id="settingsLabel" class="topbar-btn-label">Tham số</span>
+          </button>
+
+          <button id="btnToggleTheme" type="button" class="btn-icon" aria-label="Chuyển sang giao diện sáng Survey" title="Chuyển sang giao diện sáng Survey">
+            <svg id="themeIconSun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+            <svg id="themeIconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="errorBanner" class="error-banner" role="alert" hidden>
+        <div class="error-banner-text">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="12"/>
+            <line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          <strong>Chưa kết nối tới máy chủ Ollama.</strong>
+          <span id="errorBannerDetail">Kiểm tra tiến trình Ollama trên máy chủ GPU rồi thử lại.</span>
+        </div>
+        <button id="btnRetryHealth" type="button" class="btn-secondary btn-sm">Thử lại</button>
+      </div>
+
+      <div id="engineSwitchBanner" class="engine-switch-banner" role="status" aria-live="polite" hidden>
+        <div class="engine-switch-banner-top">
+          <span id="engineSwitchPhase" class="engine-switch-phase">Đang hoán đổi VRAM trên Colab A100…</span>
+          <span id="engineSwitchPct" class="engine-switch-pct num">10%</span>
+        </div>
+        <div class="vram-track" aria-hidden="true">
+          <div id="engineSwitchBarFill" class="vram-fill"></div>
+        </div>
+      </div>
+
+      <!-- Split Workspace: Chat / 2-Column Hero Left + Studio Dock Right -->
+      <div id="workspaceSplit" class="workspace-split">
+        <div id="workspaceStage" class="workspace-stage">
+          <div id="heroVisualCol" class="hero-visual-col">
+            <div id="lidarStageSlot" class="lidar-stage-slot">
+              <div class="lidar-hud-top">
+                <span class="hero-hud-metric"><span class="hero-hud-k">Mẫu 3D</span> <span id="lidarModelReadout" class="hero-hud-v">Tòa nhà</span></span>
+                <span class="hero-hud-metric"><span class="hero-hud-k">Mật độ</span> <span id="lidarPointsReadout" class="hero-hud-v num">16,384 điểm</span></span>
+              </div>
+            </div>
+            <div id="lidarControls" class="lidar-controls ticks" role="group" aria-label="Chọn mô hình quét 3D">
+              <button type="button" class="lidar-btn is-active" data-lidar-model="auto" aria-pressed="true">Tự động</button>
+              <button type="button" class="lidar-btn" data-lidar-model="building" aria-pressed="false">Tòa nhà</button>
+              <button type="button" class="lidar-btn" data-lidar-model="car" aria-pressed="false">Ô tô</button>
+              <button type="button" class="lidar-btn" data-lidar-model="motorcycle" aria-pressed="false">Xe máy</button>
+              <button type="button" class="lidar-btn" data-lidar-model="robot" aria-pressed="false">Robot</button>
+              <button type="button" class="lidar-btn" data-lidar-model="human" aria-pressed="false">Con người</button>
+              <button type="button" class="lidar-btn" data-lidar-model="rocket" aria-pressed="false">Tên lửa</button>
+              <button type="button" class="lidar-btn" data-lidar-model="city" aria-pressed="false">Thành phố</button>
+            </div>
+          </div>
+
+          <main id="chatScroll" class="chat-scroll">
+            <section id="emptyHero" class="empty-hero" aria-label="Giới thiệu Lưu Vân AI">
+              <h2 class="hero-title">Lưu Vân AI</h2>
+              <p class="hero-sub">Bàn làm việc AI tự host với IDE, Canvas và trình duyệt tự động.</p>
+              <div id="heroScanHud" class="hero-intel-row" role="status">
+                <span id="heroHardwareText" class="hero-hw-line">Host local / A100 80 GB</span>
+                <span class="hero-intel-sep" aria-hidden="true">/</span>
+                <span id="heroSkillsSummary" class="hero-hw-line num">28 Skills</span>
+                <span class="hero-intel-sep" aria-hidden="true">/</span>
+                <span id="heroCtxSummary" class="hero-hw-line num">64K</span>
+              </div>
+            </section>
+
+            <div id="messageList" class="message-list" aria-live="polite"></div>
+          </main>
+
+          <!-- Clean Architectural Composer Dock -->
+          <div id="composerDock" class="composer-dock">
+            <div id="coworkPlanDock" class="cowork-plan-dock" hidden>
+              <div class="cowork-plan-head">
+                <span id="coworkPlanGoal">Kế hoạch Cowork</span>
+                <span id="coworkPlanMeta" class="num">0/0 bước</span>
+              </div>
+              <div id="coworkPlanSteps" class="cowork-plan-steps"></div>
+            </div>
+
+            <div id="approvalDock" class="approval-dock" hidden>
+              <div id="approvalText" class="approval-copy">Yêu cầu xác nhận thực thi công cụ.</div>
+              <div class="approval-actions">
+                <button id="btnApproveAction" type="button" class="btn-primary btn-sm">Cho phép</button>
+                <button id="btnDenyAction" type="button" class="btn-secondary btn-sm">Từ chối</button>
+              </div>
+            </div>
+
+            <form id="composerForm" class="composer-box ticks">
+              <div id="slashMenu" class="slash-menu" role="listbox" aria-label="Lệnh gạch chéo" hidden></div>
+
+              <div id="dropHint" class="composer-drop-hint" hidden>
+                <span>Thả ảnh hoặc tệp (.pdf, .docx, .xlsx, .zip, .py, .csv…) vào đây để đính kèm</span>
+              </div>
+
+              <div id="imagePreviewList" class="image-preview-list" hidden></div>
+              <div id="workspaceAttachList" class="ws-attach-list" hidden></div>
+
+              <label for="promptInput" class="visually-hidden">Nhập tin nhắn cho Lưu Vân AI</label>
+              <textarea id="promptInput" rows="2" class="composer-input" placeholder="Gõ / để chọn kỹ năng, giao việc code hoặc kéo thả tệp…"></textarea>
+
+              <div class="composer-toolbar">
+                <div class="composer-tools-left">
+                  <input id="imageInput" type="file" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.json,.py,.js,.mjs,.ts,.html,.css,.zip,.tar,.gz,.tgz,.sql,.xml,.svg" multiple hidden tabindex="-1">
+                  <button id="btnAttachImage" type="button" class="composer-action-btn" aria-label="Đính kèm ảnh hoặc tệp Workspace" title="Đính kèm ảnh hoặc tải tệp lên Workspace">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14"/>
+                    </svg>
+                    <span class="composer-btn-label">Đính kèm</span>
+                  </button>
+
+                  <div class="tools-popover-anchor">
+                    <button id="btnToolsPopover" type="button" class="composer-action-btn" aria-expanded="false" aria-controls="toolsPopover" aria-haspopup="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+                      </svg>
+                      <span>Công cụ (<span id="toolsCountBadge" class="num">5</span>)</span>
+                    </button>
+
+                    <div id="toolsPopover" class="tools-popover" role="dialog" aria-label="Bật tắt công cụ AI" hidden>
+                      <div class="tool-popover-row">
+                        <div class="tool-row-info">
+                          <span class="tool-row-name">Web Search</span>
+                          <span class="tool-row-desc">Tra cứu mạng và đọc trang web</span>
+                        </div>
+                        <button id="btnToolWeb" type="button" class="tool-chip is-active" aria-pressed="true">Bật</button>
+                      </div>
+
+                      <div class="tool-popover-row">
+                        <div class="tool-row-info">
+                          <span class="tool-row-name">Suy luận sâu</span>
+                          <span class="tool-row-desc">Phân tích từng bước trước khi trả lời</span>
+                        </div>
+                        <button id="btnToolThink" type="button" class="tool-chip is-active" aria-pressed="true">Bật</button>
+                      </div>
+
+                      <div class="tool-popover-row">
+                        <div class="tool-row-info">
+                          <span class="tool-row-name">Python Sandbox</span>
+                          <span class="tool-row-desc">Tính toán và xử lý dữ liệu chính xác</span>
+                        </div>
+                        <button id="btnToolPython" type="button" class="tool-chip is-active" aria-pressed="true">Bật</button>
+                      </div>
+
+                      <div class="tool-popover-row">
+                        <div class="tool-row-info">
+                          <span class="tool-row-name">IDE &amp; Canvas</span>
+                          <span class="tool-row-desc">Tạo, sửa và chạy mã trong Workspace</span>
+                        </div>
+                        <button id="btnToolIde" type="button" class="tool-chip is-active" aria-pressed="true">Bật</button>
+                      </div>
+
+                      <div class="tool-popover-row">
+                        <div class="tool-row-info">
+                          <span class="tool-row-name">Browser Auto</span>
+                          <span class="tool-row-desc">Điều khiển Chromium trên máy chủ</span>
+                        </div>
+                        <button id="btnToolBrowser" type="button" class="tool-chip" aria-pressed="false">Tắt</button>
+                      </div>
+
+                      <div class="tool-popover-row">
+                        <div class="tool-row-info">
+                          <span class="tool-row-name">Cowork &amp; Dot</span>
+                          <span class="tool-row-desc">Kế hoạch đa bước và bộ nhớ dài hạn</span>
+                        </div>
+                        <button id="btnToolCowork" type="button" class="tool-chip is-active" aria-pressed="true">Bật</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button id="btnCtxMeter" type="button" class="composer-action-btn ctx-meter-pill" title="Dung lượng ngữ cảnh phiên hiện tại, bấm để nén (/compact)">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9"/>
+                      <path d="M12 7v5l3 2"/>
+                    </svg>
+                    <span id="ctxMeterText" class="num">Context 0%</span>
+                  </button>
+                </div>
+
+                <div class="composer-submit-group">
+                  <button id="btnAutonomyToggle" type="button" class="autonomy-pill" aria-pressed="false" title="Chuyển giữa Tự động thực thi và Hỏi duyệt trước thao tác nhạy cảm">Auto</button>
+                  <button id="btnSend" type="submit" class="send-trigger" aria-label="Gửi tin nhắn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 19V5"/>
+                      <path d="m5 12 7-7 7 7"/>
+                    </svg>
+                  </button>
+                  <button id="btnStop" type="button" class="stop-trigger" aria-label="Dừng phản hồi" hidden>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <rect x="5" y="5" width="14" height="14" rx="2"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <!-- Compact 2x2 Prompt & Slash Starters -->
+          <nav id="bentoPrompts" class="bento-grid" aria-label="Gợi ý bắt đầu nhanh">
+            <button type="button" class="bento-card" data-tools="ide" data-prompt="/code Hãy lập kế hoạch bằng plan_update rồi viết hẳn một ứng dụng web Pomodoro + ghi chú tương tác đẹp mắt vào các tệp index.html, styles.css và app.js trong IDE Workspace để chạy thử ngay trên Canvas.">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="16 18 22 12 16 6"/>
+                <polyline points="8 6 2 12 8 18"/>
+              </svg>
+              <span class="bento-title">/code App Canvas</span>
+            </button>
+
+            <button type="button" class="bento-card" data-tools="browser" data-prompt="/browser Hãy tự mở trình duyệt Chromium bằng browser_open tới https://news.ycombinator.com, đọc tiêu đề 5 bài viết nổi bật nhất hiện tại và tóm tắt bằng tiếng Việt kèm link.">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="4" width="20" height="16" rx="2"/>
+                <path d="M2 9h20"/>
+              </svg>
+              <span class="bento-title">/browser Web Live</span>
+            </button>
+
+            <button type="button" class="bento-card" data-tools="ide" data-prompt="/plan Hãy viết tệp plot_demo.py vào IDE Workspace dùng matplotlib vẽ biểu đồ đường cong mượt hình sin &amp; cos lưu ra tệp chart.png rồi chạy ngay bằng ide_run_command để hiển thị kết quả trên Canvas.">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="4 17 10 11 4 5"/>
+                <line x1="12" y1="19" x2="20" y2="19"/>
+              </svg>
+              <span class="bento-title">/plan Biểu đồ Python</span>
+            </button>
+
+            <button type="button" class="bento-card" data-tools="web" data-prompt="/research Tìm kiếm trên web những cập nhật mới nhất về GPU NVIDIA và mô hình mã nguồn mở năm nay, lập kế hoạch Cowork và tóm tắt kèm nguồn trích dẫn.">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <path d="M2 12h20"/>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>
+              </svg>
+              <span class="bento-title">/research Tra cứu sâu</span>
+            </button>
+          </nav>
+        </div>
+
+        <div id="studioResizer" class="studio-resizer" role="separator" aria-orientation="vertical" aria-label="Kéo thay đổi tỷ lệ khung Studio" hidden></div>
+
+        <aside id="studioDock" class="studio-dock" aria-label="Không gian Studio IDE, Canvas, Browser và Dot" hidden>
+          <div class="studio-head">
+            <div class="studio-tabs" role="tablist" aria-label="Chế độ Studio">
+              <button id="tabStudioIde" type="button" role="tab" aria-selected="true" class="studio-tab is-active" data-studio-tab="ide">IDE Code</button>
+              <button id="tabStudioCanvas" type="button" role="tab" aria-selected="false" class="studio-tab" data-studio-tab="canvas">
+                <span>Canvas</span>
+                <span id="canvasConsoleCount" class="studio-tab-badge" hidden>0</span>
+              </button>
+              <button id="tabStudioBrowser" type="button" role="tab" aria-selected="false" class="studio-tab" data-studio-tab="browser">Browser</button>
+              <button id="tabStudioDot" type="button" role="tab" aria-selected="false" class="studio-tab" data-studio-tab="dot">Dot</button>
+            </div>
+
+            <div class="studio-head-actions">
+              <label for="wsSelect" class="visually-hidden">Chọn workspace</label>
+              <select id="wsSelect" class="ws-select" title="Workspace hiện tại">
+                <option value="default">default</option>
+              </select>
+              <button id="btnNewWorkspace" type="button" class="btn-mini" title="Tạo workspace mới">+ Mới</button>
+              <button id="btnExportZip" type="button" class="btn-mini" title="Tải toàn bộ workspace dạng ZIP">ZIP</button>
+              <button id="btnCloseStudio" type="button" class="btn-icon" aria-label="Đóng khung Studio">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18M6 6l12 12"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="studio-panels">
+            <!-- Panel 1: Pro Multi-File IDE (CodeMirror 5 + Tree + Search + Diff + Terminal) -->
+            <section id="panelStudioIde" class="studio-panel" aria-label="Trình soạn thảo mã IDE">
+              <div class="ide-toolbar">
+                <div id="ideTabsStrip" class="ide-tabs-strip"></div>
+                <div class="ide-actions-row">
+                  <input id="ideUploadInput" type="file" multiple hidden tabindex="-1">
+                  <button id="btnIdeNewFile" type="button" class="btn-mini">+ Tệp</button>
+                  <button id="ideNewFolderBtn" type="button" class="btn-mini">+ Thư mục</button>
+                  <button id="ideUploadBtn" type="button" class="btn-mini">Tải lên</button>
+                  <button id="btnIdeSave" type="button" class="btn-mini">Lưu</button>
+                  <button id="btnIdeRun" type="button" class="btn-mini btn-run-ide">Chạy</button>
+                  <button id="ideSearchToggleBtn" type="button" class="btn-mini" title="Tìm trong dự án (Ctrl+Shift+F)">Tìm</button>
+                  <button id="btnIdeHistory" type="button" class="btn-mini">Lịch sử</button>
+                  <button id="ideRenameBtn" type="button" class="btn-mini">Đổi tên</button>
+                  <button id="ideDownloadBtn" type="button" class="btn-mini">Tải xuống</button>
+                  <button id="ideArchiveBtn" type="button" class="btn-mini">Nén ZIP</button>
+                  <button id="ideExtractBtn" type="button" class="btn-mini" hidden>Giải nén</button>
+                  <button id="ideConvertBtn" type="button" class="btn-mini" hidden>Đọc MD</button>
+                  <button id="btnIdeDelete" type="button" class="btn-mini">Xóa</button>
+                </div>
+              </div>
+
+              <div id="ideSearchPanel" class="ide-search-panel" hidden>
+                <form id="ideSearchForm" class="ide-search-form">
+                  <label for="ideSearchInput" class="visually-hidden">Từ khóa tìm trong dự án</label>
+                  <input id="ideSearchInput" type="text" class="ide-search-input" placeholder="Tìm chuỗi hoặc regex trong workspace…">
+                  <label for="ideSearchGlob" class="visually-hidden">Lọc đuôi tệp</label>
+                  <input id="ideSearchGlob" type="text" class="ide-search-glob" placeholder="*.py, *.js">
+                  <label class="ide-search-check">
+                    <input id="ideSearchRegex" type="checkbox">
+                    <span>Regex</span>
+                  </label>
+                  <button type="submit" class="btn-mini">Tìm</button>
+                  <button id="ideSearchCloseBtn" type="button" class="btn-mini">Đóng</button>
+                </form>
+                <div id="ideSearchResults" class="ide-search-results"></div>
+              </div>
+
+              <div id="ideHistoryBox" class="ide-history-box" hidden></div>
+
+              <div id="ideBodyDropZone" class="ide-body">
+                <div class="ide-tree-pane">
+                  <div class="ide-tree-head">
+                    <span>Tệp dự án</span>
+                    <span id="ideFileCount" class="num">0 tệp</span>
+                  </div>
+                  <div id="ideTreeList" class="ide-tree-list"></div>
+                </div>
+
+                <div class="ide-editor-col">
+                  <div id="ideEditorHost" class="ide-editor-host">
+                    <label for="ideTextarea" class="visually-hidden">Trình soạn thảo mã nguồn</label>
+                    <textarea id="ideTextarea" class="ide-textarea" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ide-terminal">
+                <div class="ide-term-head">
+                  <span>Terminal Sandbox (Python 3 / Node v22 / Bash)</span>
+                  <div class="ide-actions-row">
+                    <button type="button" class="btn-mini ide-term-preset" data-term-cmd="python3 main.py">python3</button>
+                    <button type="button" class="btn-mini ide-term-preset" data-term-cmd="node app.js">node</button>
+                    <button type="button" class="btn-mini ide-term-preset" data-term-cmd="ls -la">ls</button>
+                    <button id="btnIdeFixErr" type="button" class="btn-mini">AI sửa lỗi</button>
+                    <button id="btnIdeClearTerm" type="button" class="btn-mini">Xóa</button>
+                  </div>
+                </div>
+                <pre id="ideTermOut" class="ide-term-out">Bấm "Chạy" (Ctrl+Enter) hoặc nhập lệnh bên dưới (mũi tên Lên/Xuống để xem lịch sử lệnh).</pre>
+                <form id="ideTermForm" class="ide-term-cmd-row">
+                  <label for="ideTermCmd" class="visually-hidden">Nhập lệnh chạy trong terminal</label>
+                  <input id="ideTermCmd" type="text" class="ide-term-input" placeholder="python3 main.py hoặc node app.js hoặc ls -la…" autocomplete="off">
+                  <button type="submit" class="btn-mini">Chạy</button>
+                </form>
+              </div>
+            </section>
+
+            <!-- Panel 2: Live Sandbox Canvas Preview -->
+            <section id="panelStudioCanvas" class="studio-panel" aria-label="Canvas xem trước trực tiếp" hidden>
+              <div class="canvas-toolbar">
+                <div class="ide-actions-row">
+                  <label for="canvasEntrySelect" class="visually-hidden">Chọn tệp xem trước</label>
+                  <select id="canvasEntrySelect" class="ws-select"></select>
+                  <button id="btnCanvasReload" type="button" class="btn-mini">Tải lại</button>
+                  <button id="btnCanvasNewTab" type="button" class="btn-mini">Tải HTML</button>
+                  <label class="ide-search-check" title="Tự động tải lại Canvas khi lưu tệp web">
+                    <input id="canvasAutoReload" type="checkbox" checked>
+                    <span>Tự nạp</span>
+                  </label>
+                </div>
+                <div class="ide-actions-row">
+                  <button id="btnDevDesktop" type="button" class="btn-mini is-active">Desktop</button>
+                  <button id="btnDevTablet" type="button" class="btn-mini">Tablet</button>
+                  <button id="btnDevMobile" type="button" class="btn-mini">Mobile</button>
+                  <button id="btnToggleConsole" type="button" class="btn-mini">Console</button>
+                </div>
+              </div>
+
+              <div class="canvas-viewport-wrap">
+                <div id="canvasFrameBox" class="canvas-frame-box">
+                  <iframe id="canvasFrame" class="canvas-iframe" title="Lưu Vân Canvas Sandbox Preview" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe>
+                </div>
+                <div id="canvasArtifacts" class="canvas-artifacts" hidden></div>
+              </div>
+
+              <div id="canvasConsole" class="canvas-console" hidden>
+                <div class="ide-term-head">
+                  <span>Console Sandbox</span>
+                  <div class="ide-actions-row">
+                    <button id="btnCanvasFixErr" type="button" class="btn-mini">AI sửa lỗi</button>
+                    <button id="btnCanvasClearConsole" type="button" class="btn-mini">Xóa</button>
+                  </div>
+                </div>
+                <div id="canvasConsoleList" class="canvas-console-list"></div>
+              </div>
+            </section>
+
+            <!-- Panel 3: Full Cloud Browser Live Automation -->
+            <section id="panelStudioBrowser" class="studio-panel" aria-label="Trình duyệt tự động Chromium" hidden>
+              <div class="browser-tab-strip">
+                <div id="browserTabList" class="browser-tab-list" role="tablist" aria-label="Danh sách tab trình duyệt"></div>
+                <button id="btnBrowserNewTab" type="button" class="btn-mini">+ Tab</button>
+              </div>
+
+              <div class="auto-nav-row">
+                <button id="btnBrowserBack" type="button" class="btn-mini">Lùi</button>
+                <button id="btnBrowserForward" type="button" class="btn-mini">Tiến</button>
+                <button id="btnBrowserReload" type="button" class="btn-mini">Tải lại</button>
+                <form id="browserUrlForm" class="browser-url-form">
+                  <label for="browserUrlInput" class="visually-hidden">Địa chỉ web trình duyệt tự động</label>
+                  <input id="browserUrlInput" type="text" class="browser-url-input" placeholder="https://example.com" autocomplete="off">
+                  <button type="submit" class="btn-mini">Đi</button>
+                </form>
+                <button id="btnBrowserClose" type="button" class="btn-mini">Đóng</button>
+              </div>
+
+              <div class="browser-tools-row">
+                <button id="btnBrowserSomToggle" type="button" class="btn-mini" aria-pressed="false">Số phần tử [1]</button>
+                <button id="btnBrowserLiveToggle" type="button" class="btn-mini" aria-pressed="false">Trực tiếp</button>
+                <button id="btnBrowserSaveSession" type="button" class="btn-mini">Lưu phiên</button>
+                <button id="btnBrowserLoadSession" type="button" class="btn-mini">Nạp phiên</button>
+                <button id="btnBrowserSavePdf" type="button" class="btn-mini">Lưu PDF</button>
+                <button id="btnBrowserExtract" type="button" class="btn-mini">Trích xuất</button>
+                <button id="btnBrowserInspectToggle" type="button" class="btn-mini" aria-expanded="false"><span>Kiểm tra (<span id="browserDownloadsCount" class="num">0</span>)</span></button>
+              </div>
+
+              <div class="browser-stage-wrap">
+                <div id="browserViewport" class="browser-viewport" title="Bấm thẳng vào màn hình để tương tác trực tiếp">
+                  <img id="browserImg" class="browser-screen-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Màn hình trình duyệt tự động trực tiếp" hidden>
+                  <div id="browserEmpty" class="browser-empty">
+                    Chưa mở trang web nào. Nhập địa chỉ phía trên hoặc bật công cụ Browser Auto để AI tự mở web và thu thập dữ liệu.
+                  </div>
+                </div>
+
+                <div class="browser-quick-bar">
+                  <form id="browserActionForm" class="browser-url-form">
+                    <label for="browserTypeInput" class="visually-hidden">Nhập chữ vào trang web hiện tại</label>
+                    <input id="browserTypeInput" type="text" class="browser-url-input" placeholder="Nhập chữ vào ô đang chọn…" autocomplete="off">
+                    <button type="submit" class="btn-mini">Gửi</button>
+                  </form>
+                  <button id="btnBrowserKeyEnter" type="button" class="btn-mini">Enter</button>
+                  <button id="btnBrowserKeyTab" type="button" class="btn-mini">Tab</button>
+                  <button id="btnBrowserKeyEsc" type="button" class="btn-mini">Esc</button>
+                  <button id="btnBrowserScrollUp" type="button" class="btn-mini">Lên</button>
+                  <button id="btnBrowserScrollDown" type="button" class="btn-mini">Xuống</button>
+                </div>
+
+                <div id="browserInspectDrawer" class="browser-inspect-drawer" hidden>
+                  <div class="browser-inspect-tabs" role="tablist" aria-label="Bảng kiểm tra trình duyệt">
+                    <button type="button" class="btn-mini is-active" data-binspect="elements">Phần tử</button>
+                    <button type="button" class="btn-mini" data-binspect="console">Console</button>
+                    <button type="button" class="btn-mini" data-binspect="network">Mạng</button>
+                    <button type="button" class="btn-mini" data-binspect="downloads">Tải xuống</button>
+                  </div>
+                  <div id="browserInspectBody" class="browser-inspect-body"></div>
+                </div>
+
+                <div id="browserLogList" class="browser-log-list"></div>
+              </div>
+            </section>
+
+            <!-- Panel 4: Cowork Memory & Always-On Dot Background Tasks -->
+            <section id="panelStudioDot" class="studio-panel" aria-label="Cowork và Lưu Vân Dot chạy nền" hidden>
+              <div class="dot-scroll">
+                <div class="dot-section">
+                  <div class="dot-section-title">Chỉ dẫn tự chủ Lưu Vân Dot</div>
+                  <label for="dotCustomInstr" class="visually-hidden">Chỉ dẫn mặc định cho Dot</label>
+                  <textarea id="dotCustomInstr" rows="2" class="field-textarea" placeholder="Ví dụ: Khi viết web luôn ưu tiên hiệu ứng mượt, chạy test rồi báo cáo gọn."></textarea>
+                  <div class="dot-row-inline">
+                    <button id="btnSaveDotConfig" type="button" class="btn-secondary btn-sm">Lưu chỉ dẫn Dot</button>
+                  </div>
+                </div>
+
+                <div class="dot-section">
+                  <div class="dot-section-title">Bộ nhớ dài hạn (Dot Memory)</div>
+                  <form id="memForm" class="dot-form-grid">
+                    <div class="dot-row-inline">
+                      <label for="memKeyInput" class="visually-hidden">Nhãn ghi nhớ</label>
+                      <input id="memKeyInput" type="text" class="field-input dot-field-sm" placeholder="Nhãn (vd: stack_uu_tien)">
+                      <label for="memValInput" class="visually-hidden">Nội dung ghi nhớ</label>
+                      <input id="memValInput" type="text" class="field-input dot-field-lg" placeholder="Nội dung ghi nhớ xuyên phiên…">
+                      <button type="submit" class="btn-secondary btn-sm">Lưu</button>
+                    </div>
+                  </form>
+                  <div id="dotMemoryList" class="dot-chip-list"></div>
+                </div>
+
+                <div class="dot-section">
+                  <div class="dot-section-title">Nhiệm vụ nền 24/7 (Chạy trên A100 kể cả khi tắt máy)</div>
+                  <form id="dotTaskForm" class="dot-form-grid">
+                    <label for="dotTaskTitle" class="visually-hidden">Tên nhiệm vụ Dot</label>
+                    <input id="dotTaskTitle" type="text" class="field-input" placeholder="Tên nhiệm vụ (vd: Theo dõi giá BTC &amp; tin AI)">
+                    <label for="dotTaskPrompt" class="visually-hidden">Nội dung lệnh Dot</label>
+                    <textarea id="dotTaskPrompt" rows="2" class="field-textarea" placeholder="Yêu cầu chi tiết để Dot tự tra cứu web, chạy Python hoặc tổng hợp báo cáo…"></textarea>
+                    <div class="dot-row-inline">
+                      <label for="dotTaskInterval" class="visually-hidden">Chu kỳ chạy Dot</label>
+                      <select id="dotTaskInterval" class="field-select dot-field-sm">
+                        <option value="0">Chạy ngay 1 lần trong nền</option>
+                        <option value="15">Lặp lại mỗi 15 phút</option>
+                        <option value="60">Lặp lại mỗi 1 giờ</option>
+                        <option value="1440">Lặp lại mỗi ngày</option>
+                      </select>
+                      <button type="submit" class="btn-primary btn-sm">Giao việc cho Dot</button>
+                    </div>
+                  </form>
+                  <div id="dotTaskList" class="dot-task-list"></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slide-Over Drawer Scrim -->
+  <div id="drawerScrim" class="overlay-scrim drawer-scrim" hidden></div>
+
+  <!-- Slide-Over Drawer: API & Chia sẻ -->
+  <aside id="apiDrawer" class="drawer-sheet" role="dialog" aria-modal="true" aria-labelledby="apiDrawerTitle" hidden>
+    <div class="drawer-head">
+      <div class="drawer-title-group">
+        <h2 id="apiDrawerTitle" class="drawer-title">API &amp; Chia sẻ</h2>
+        <p class="drawer-sub">Tương thích chuẩn OpenAI cho Cursor, Cherry Studio và Python SDK.</p>
+      </div>
+      <button type="button" class="btn-icon btn-close-drawer" data-close-drawer aria-label="Đóng bảng API">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="field-group">
+        <label for="shareWebUrl" class="field-label">Địa chỉ Web Chat</label>
+        <div class="copy-row">
+          <input id="shareWebUrl" type="text" readonly class="field-input mono-input">
+          <button type="button" class="btn-secondary btn-copy-field" data-target="shareWebUrl">Sao chép</button>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="shareApiUrl" class="field-label">OpenAI Base URL</label>
+        <div class="copy-row">
+          <input id="shareApiUrl" type="text" readonly class="field-input mono-input">
+          <button type="button" class="btn-secondary btn-copy-field" data-target="shareApiUrl">Sao chép</button>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="shareModelId" class="field-label">Model ID đang chọn</label>
+        <div class="copy-row">
+          <input id="shareModelId" type="text" readonly class="field-input mono-input">
+          <button type="button" class="btn-secondary btn-copy-field" data-target="shareModelId">Sao chép</button>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <div class="snippet-header">
+          <div class="segmented-tabs" role="tablist" aria-label="Chọn ngôn ngữ mẫu gọi API">
+            <button id="tabCurl" type="button" role="tab" aria-selected="true" class="seg-tab is-active" data-snippet-tab="curl">curl</button>
+            <button id="tabPython" type="button" role="tab" aria-selected="false" class="seg-tab" data-snippet-tab="python">Python SDK</button>
+          </div>
+          <button id="btnCopySnippet" type="button" class="btn-secondary btn-sm">Sao chép mã</button>
+        </div>
+        <pre id="shareApiSnippet" class="api-snippet"></pre>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Slide-Over Drawer: Tham số mô hình -->
+  <aside id="settingsDrawer" class="drawer-sheet" role="dialog" aria-modal="true" aria-labelledby="settingsDrawerTitle" hidden>
+    <div class="drawer-head">
+      <div class="drawer-title-group">
+        <h2 id="settingsDrawerTitle" class="drawer-title">Tham số mô hình</h2>
+        <p class="drawer-sub">Cấu hình ngữ cảnh 64K và độ sáng tạo cho Qwen 4 35B MoE.</p>
+      </div>
+      <button type="button" class="btn-icon btn-close-drawer" data-close-drawer aria-label="Đóng bảng tham số">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="field-group">
+        <label for="systemPrompt" class="field-label">Chỉ dẫn hệ thống (System prompt)</label>
+        <textarea id="systemPrompt" rows="3" class="field-textarea" placeholder="Ví dụ: Trả lời ngắn gọn, trực diện bằng tiếng Việt, ưu tiên ví dụ code thực tế."></textarea>
+      </div>
+
+      <div class="slider-group">
+        <div class="slider-head">
+          <label for="ctxSlider" class="field-label">Cửa sổ ngữ cảnh (num_ctx)</label>
+          <span id="ctxValue" class="slider-val num">65,536</span>
+        </div>
+        <input id="ctxSlider" type="range" min="8192" max="65536" step="8192" value="65536" class="field-range">
+        <div class="slider-scale num">
+          <span>8K</span>
+          <span>32K</span>
+          <span>64K (A100)</span>
+        </div>
+      </div>
+
+      <div class="slider-group">
+        <div class="slider-head">
+          <label for="tempSlider" class="field-label">Temperature</label>
+          <span id="tempValue" class="slider-val num">0.7</span>
+        </div>
+        <input id="tempSlider" type="range" min="0" max="1.5" step="0.1" value="0.7" class="field-range">
+      </div>
+
+      <div class="slider-group">
+        <div class="slider-head">
+          <label for="topPSlider" class="field-label">Top-P</label>
+          <span id="topPValue" class="slider-val num">0.9</span>
+        </div>
+        <input id="topPSlider" type="range" min="0.1" max="1" step="0.05" value="0.9" class="field-range">
+      </div>
+
+      <div class="field-group">
+        <label for="maxTokensSelect" class="field-label">Độ dài phản hồi tối đa (num_predict)</label>
+        <select id="maxTokensSelect" class="field-select">
+          <option value="1024">1,024 token</option>
+          <option value="2048">2,048 token</option>
+          <option value="4096" selected>4,096 token</option>
+          <option value="8192">8,192 token</option>
+          <option value="16384">16,384 token</option>
+        </select>
+      </div>
+
+      <div class="drawer-switches">
+        <label class="switch-row">
+          <span class="switch-copy">
+            <span class="switch-name">Tìm kiếm web tự động</span>
+            <span class="switch-desc">Tra cứu thông tin mới và đọc link trực tiếp</span>
+          </span>
+          <input id="drawerWebToggle" type="checkbox" class="field-checkbox" checked>
+        </label>
+
+        <label class="switch-row">
+          <span class="switch-copy">
+            <span class="switch-name">Hiển thị luồng suy luận (Thinking)</span>
+            <span class="switch-desc">Mở rộng quá trình phân tích từng bước của mô hình</span>
+          </span>
+          <input id="drawerThinkToggle" type="checkbox" class="field-checkbox" checked>
+        </label>
+
+        <label class="switch-row">
+          <span class="switch-copy">
+            <span class="switch-name">Thực thi mã Python Sandbox</span>
+            <span class="switch-desc">Tự chạy mã Python khi cần tính toán hoặc xử lý dữ liệu</span>
+          </span>
+          <input id="drawerPythonToggle" type="checkbox" class="field-checkbox" checked>
+        </label>
+      </div>
+
+      <button id="btnResetSettings" type="button" class="btn-secondary btn-full">Khôi phục mặc định A100</button>
+    </div>
+  </aside>
+
+  <!-- Slide-Over Drawer: Kỹ năng AI & Ngữ cảnh -->
+  <aside id="skillsDrawer" class="drawer-sheet drawer-sheet-wide" role="dialog" aria-modal="true" aria-labelledby="skillsDrawerTitle" hidden>
+    <div class="drawer-head">
+      <div class="drawer-title-group">
+        <h2 id="skillsDrawerTitle" class="drawer-title">Kỹ năng &amp; Ngữ cảnh</h2>
+        <p class="drawer-sub">Kho kỹ năng chuyên sâu, nhập từ GitHub và bộ nhớ phiên bền vững.</p>
+      </div>
+      <button type="button" class="btn-icon btn-close-drawer" data-close-drawer aria-label="Đóng bảng kỹ năng">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <section class="skills-section" aria-label="Bộ nhớ phiên và nén ngữ cảnh">
+        <div class="skills-section-head">
+          <h3 class="skills-section-title">Ngữ cảnh &amp; Ghi nhớ phiên</h3>
+          <button id="btnCompactNow" type="button" class="btn-secondary btn-sm">Nén ngữ cảnh (/compact)</button>
+        </div>
+
+        <div class="ctx-meter-panel">
+          <div class="ctx-meter-labels">
+            <span class="hud-muted">Ngữ cảnh phiên</span>
+            <span id="skillsCtxUsageLabel" class="hud-val num">0 / 65,536 token (0%)</span>
+          </div>
+          <div class="vram-track" role="progressbar" aria-label="Tỷ lệ ngữ cảnh đã dùng" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="skillsCtxProgress">
+            <div id="skillsCtxBarFill" class="vram-fill"></div>
+          </div>
+          <p id="skillsCompactMeta" class="skills-meta-note">Chưa có tóm tắt nén cho phiên này.</p>
+        </div>
+
+        <form id="sessionPinForm" class="skills-pin-form">
+          <label for="sessionPinInput" class="visually-hidden">Thêm ràng buộc hoặc sự kiện cần ghim</label>
+          <input id="sessionPinInput" type="text" class="field-input" placeholder="Ghim ràng buộc quan trọng (vd: Dùng PostgreSQL 16)…" autocomplete="off">
+          <div class="skills-pin-row">
+            <label for="sessionPinCategory" class="visually-hidden">Loại ghi nhớ</label>
+            <select id="sessionPinCategory" class="field-select skills-cat-select">
+              <option value="constraint">Ràng buộc</option>
+              <option value="decision">Quyết định</option>
+              <option value="fact">Sự kiện</option>
+              <option value="preference">Sở thích</option>
+            </select>
+            <button id="btnSessionPinAdd" type="submit" class="btn-secondary btn-sm">Ghim vào phiên</button>
+          </div>
+        </form>
+        <div id="sessionPinnedList" class="skills-pinned-list"></div>
+      </section>
+
+      <section class="skills-section" aria-label="Lõi tự tối ưu Harness²">
+        <div class="skills-section-head">
+          <h3 class="skills-section-title">Lõi tự tối ưu Harness²</h3>
+          <button id="btnHarnessReflectNow" type="button" class="btn-secondary btn-sm">Rút kinh nghiệm (/reflect)</button>
+        </div>
+
+        <div class="drawer-switches">
+          <label class="switch-row">
+            <span class="switch-copy">
+              <span class="switch-name">Kiểm định tức thì PostToolUse</span>
+              <span class="switch-desc">Bắt lỗi cú pháp Python/JS/JSON/HTML, ngắt vòng lặp và rút gọn log quá dài</span>
+            </span>
+            <input id="harnessHooksToggle" type="checkbox" class="field-checkbox" checked>
+          </label>
+
+          <label class="switch-row">
+            <span class="switch-copy">
+              <span class="switch-name">Nạp kinh nghiệm theo lĩnh vực</span>
+              <span class="switch-desc">Tự đối chiếu Experience Library đã kiểm chứng trước khi trả lời</span>
+            </span>
+            <input id="harnessRetrievalToggle" type="checkbox" class="field-checkbox" checked>
+          </label>
+        </div>
+
+        <div class="harness-metrics-grid">
+          <div class="harness-metric-item">
+            <span class="hud-muted">Cú pháp đã bắt</span>
+            <span id="harnessStatSyntax" class="hud-val num">0</span>
+          </div>
+          <div class="harness-metric-item">
+            <span class="hud-muted">Ngắt vòng lặp</span>
+            <span id="harnessStatLoop" class="hud-val num">0</span>
+          </div>
+          <div class="harness-metric-item">
+            <span class="hud-muted">Kinh nghiệm dùng</span>
+            <span id="harnessStatLessons" class="hud-val num">0</span>
+          </div>
+          <div class="harness-metric-item">
+            <span class="hud-muted">Lượt /harness</span>
+            <span id="harnessStatRuns" class="hud-val num">0</span>
+          </div>
+        </div>
+
+        <div id="harnessLessonsList" class="harness-lessons-list"></div>
+      </section>
+
+      <section class="skills-section" aria-label="Nhập kỹ năng từ GitHub">
+        <div class="skills-section-head">
+          <h3 class="skills-section-title">Nhập Skill từ GitHub</h3>
+        </div>
+        <form id="skillImportForm" class="skills-import-form">
+          <label for="skillGithubUrl" class="visually-hidden">Đường dẫn tệp SKILL.md trên GitHub</label>
+          <input id="skillGithubUrl" type="url" class="field-input mono-input" placeholder="https://github.com/owner/repo/blob/main/SKILL.md" required>
+          <button id="btnSkillImport" type="submit" class="btn-secondary btn-sm">Nhập Skill</button>
+        </form>
+      </section>
+
+      <section class="skills-section" aria-label="Danh sách kỹ năng AI">
+        <div class="skills-section-head">
+          <h3 class="skills-section-title">Kho kỹ năng</h3>
+          <span id="skillsDrawerTotal" class="hud-muted num">28 kỹ năng</span>
+        </div>
+        <label for="skillsSearchInput" class="visually-hidden">Tìm kiếm kỹ năng</label>
+        <input id="skillsSearchInput" type="search" class="field-input" placeholder="Tìm tên kỹ năng, nguồn hoặc mô tả…" autocomplete="off">
+        <div id="skillsListBody" class="skills-list-body"></div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Instant Command Palette (Ctrl+K / Cmd+K) -->
+  <div id="cmdPalette" class="cmd-backdrop" role="dialog" aria-modal="true" aria-label="Bảng lệnh nhanh Lưu Vân AI" hidden>
+    <div class="cmd-modal">
+      <div class="cmd-search-bar">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"/>
+          <path d="m21 21-4.3-4.3"/>
+        </svg>
+        <label for="cmdInput" class="visually-hidden">Tìm lệnh nhanh</label>
+        <input id="cmdInput" type="text" class="cmd-input" placeholder="Tìm lệnh, bật công cụ hoặc chuyển cuộc trò chuyện…" autocomplete="off">
+        <kbd class="kbd-chip">Esc</kbd>
+      </div>
+      <div id="cmdList" class="cmd-list" role="listbox" aria-label="Danh sách lệnh"></div>
+      <div class="cmd-foot">
+        <span class="cmd-foot-item">Mũi tên để di chuyển</span>
+        <span class="cmd-foot-item">Enter để thực hiện</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox Modal -->
+  <div id="imageLightbox" class="lightbox-backdrop" role="dialog" aria-modal="true" aria-label="Xem ảnh phóng to" hidden>
+    <button id="btnCloseLightbox" type="button" class="btn-icon lightbox-close" aria-label="Đóng xem ảnh">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18 6 6 18M6 6l12 12"/>
+      </svg>
+    </button>
+    <div id="lightboxSlot" class="lightbox-slot"></div>
+  </div>
+
+  <!-- Sonner-Style Floating Toast Stack -->
+  <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="./vendor/codemirror.bundle.js"></script>
+  <script src="./vantage_lidar.js"></script>
+  <script src="./motion.js"></script>
+  <script src="./markdown.js"></script>
+  <script src="./ide.js"></script>
+  <script src="./browser_panel.js"></script>
+  <script src="./dot_panel.js"></script>
+  <script src="./harness_ui.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

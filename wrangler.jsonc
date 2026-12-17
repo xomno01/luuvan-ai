@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "luuvan-ai",
+  "compatibility_date": "2026-12-16",
+  "pages_build_output_dir": "dist",
+  "kv_namespaces": [
+    {
+      "binding": "LUUVAN_CONFIG",
+      "id": "YOUR_CLOUDFLARE_KV_NAMESPACE_ID"
+    }
+  ]
+}
