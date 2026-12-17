@@ -74,9 +74,65 @@ def expand_tools_enabled(raw_tools: object) -> list[str]:
 def get_available_tools_meta() -> list[dict]:
     return [dict(item) for item in _TOOL_META]
 
+_BROWSER_INTENT_RE = re.compile(
+    r"(browser|trình\s*duyệt|mở\s*web|mở\s*trang|chụp\s*màn\s*hình|screenshot|"
+    r"click|bấm\s*nút|đăng\s*nhập|điền\s*form|cào\s*web|scrape|https?://)",
+    re.IGNORECASE,
+)
+
+
+def _compact_schema(schema: dict) -> dict:
+    """Return a slim copy of an OpenAI/Ollama tool schema (>50% fewer bytes, preserving array hints)."""
+    fn = schema.get("function") or {}
+    params = fn.get("parameters") or {}
+    raw_props = params.get("properties") if isinstance(params.get("properties"), dict) else {}
+    compact_props: dict = {}
+    for pk, pv in raw_props.items():
+        if not isinstance(pv, dict):
+            continue
+        cp = {k: v for k, v in pv.items() if k != "description"}
+        if pv.get("type") == "array":
+            desc = _ws(str(pv.get("description") or ""))
+            if desc:
+                cp["description"] = desc[:56]
+        compact_props[pk] = cp
+    return {
+        "type": "function",
+        "function": {
+            "name": fn.get("name", ""),
+            "description": _ws(str(fn.get("description") or ""))[:64],
+            "parameters": {
+                "type": "object",
+                "properties": compact_props,
+                "required": list(params.get("required") or []),
+            },
+        },
+    }
+
+
 def get_tools_for_ollama(enabled_ids: list[str] | None) -> list[dict]:
     allowed = {tid for tid in (enabled_ids or []) if tid in VALID_TOOL_IDS}
     return [s for s in TOOL_SCHEMAS if s["function"]["name"] in allowed]
+
+
+def get_tools_for_request(
+    enabled_ids: list[str] | None,
+    user_text: str = "",
+    is_deepseek: bool = False,
+    slash_cmd: str | None = None,
+) -> list[dict]:
+    """Select full schemas for Qwen/Ollama, or compact domain-filtered schemas for DeepSeek."""
+    full = get_tools_for_ollama(enabled_ids)
+    if not is_deepseek:
+        return full
+    keep_browser = (str(slash_cmd or "").lower() == "/browser") or bool(_BROWSER_INTENT_RE.search(user_text or ""))
+    out: list[dict] = []
+    for s in full:
+        fn_name = str((s.get("function") or {}).get("name") or "")
+        if not keep_browser and fn_name.startswith("browser_"):
+            continue
+        out.append(_compact_schema(s))
+    return out
 
 _CTX_START = "<!-- luuvan:ctx:start -->"
 _CTX_END = "<!-- luuvan:ctx:end -->"
@@ -114,6 +170,23 @@ def _resolve_skills_context(active_skills: object) -> tuple[list[dict], str]:
     return playbooks, compact_idx
 
 
+def _stable_hour_line(timezone: str = "Asia/Ho_Chi_Minh") -> str:
+    """Return a date + whole-hour string (no seconds) so prompt KV-cache prefix stays valid across turns."""
+    tz_obj = None
+    if ZoneInfo is not None:
+        try:
+            tz_obj = ZoneInfo(timezone)
+        except Exception:
+            tz_obj = None
+    if tz_obj is None:
+        tz_obj = dt_tz(timedelta(hours=7))
+    now = datetime.now(tz_obj)
+    return (
+        f"Thời gian tham chiếu: {VI_DAYS[now.weekday()]}, {now.strftime('%d/%m/%Y')}, "
+        f"khung giờ {now.strftime('%H:00')} ({timezone}). Khi cần chính xác từng phút/giây, gọi `get_current_time`."
+    )
+
+
 def build_tool_system_prompt(
     tools_enabled: list[str] | None = None,
     gpu_label: str = "NVIDIA A100-SXM4-80GB",
@@ -124,7 +197,6 @@ def build_tool_system_prompt(
     harness_lessons_text: str = "",
 ) -> str:
     clean_enabled = expand_tools_enabled(tools_enabled) if isinstance(tools_enabled, list) else []
-    now_line = get_current_time("Asia/Ho_Chi_Minh").get("summary") or ""
     hints = {
         "web_search": "- `web_search`: dùng cho thông tin thời sự, giá cả, số liệu mới; luôn trích dẫn nguồn thật bằng Markdown `[Tiêu đề](URL)`, không bịa link.",
         "fetch_webpage": "- `fetch_webpage`: dùng để đọc chi tiết nội dung một liên kết công khai.",
@@ -147,8 +219,9 @@ def build_tool_system_prompt(
             elif h.strip():
                 extra_notes.append(h.strip())
 
+    # Line 1 MUST stay 100% static (no live seconds) so llama.cpp / Ollama KV cache reuses prefix across turns.
     sections: list[str] = [
-        f"Bạn là **Lưu Vân AI**, trợ lý AI tự chủ toàn năng chạy trực tiếp trên GPU riêng ({gpu_label}).\n{now_line}."
+        f"Bạn là **Lưu Vân AI**, trợ lý AI tự chủ toàn năng chạy trực tiếp trên GPU riêng ({gpu_label})."
     ]
     if tool_bullets:
         sections.append(
@@ -182,6 +255,9 @@ def build_tool_system_prompt(
     lessons_clean = str(harness_lessons_text or "").strip()
     if lessons_clean:
         sections.append(lessons_clean)
+
+    # Rounded hour reference goes near the tail right before ledger to preserve long KV-cache prefix hits
+    sections.append(_stable_hour_line("Asia/Ho_Chi_Minh"))
 
     ledger_clean = str(session_ledger_text or "").strip()
     if ledger_clean:

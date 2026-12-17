@@ -23,8 +23,11 @@ fi
 if ! python3 -c "import ddgs, bs4, lxml" >/dev/null 2>&1; then
   python3 -m pip install -q --upgrade ddgs beautifulsoup4 lxml
 fi
-if ! python3 -c "import markitdown, pypdf, docx, openpyxl, reportlab" >/dev/null 2>&1; then
-  python3 -m pip install -q --upgrade markitdown pypdf python-docx openpyxl reportlab
+if ! python3 -c "import markitdown, pypdf, docx, openpyxl, reportlab, pptx, pandas, matplotlib" >/dev/null 2>&1; then
+  python3 -m pip install -q --upgrade markitdown pypdf python-docx openpyxl reportlab python-pptx pandas matplotlib
+fi
+if [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ] && command -v apt-get >/dev/null 2>&1; then
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq && apt-get install -y -qq fonts-dejavu-core >/dev/null 2>&1 || true
 fi
 if ! python3 -c "import playwright" >/dev/null 2>&1; then
   python3 -m pip install -q --upgrade playwright

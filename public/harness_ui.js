@@ -13,6 +13,7 @@
     harnessState: null,
     pollTimer: null,
     reflecting: false,
+    agentMode: "single",
   };
 
   const els = {
@@ -31,6 +32,7 @@
     statRuns: null,
     btnReflectNow: null,
     lessonsList: null,
+    agentModeGroup: null,
   };
 
   function esc(val) {
@@ -65,6 +67,41 @@
     els.statRuns = document.getElementById("harnessStatRuns");
     els.btnReflectNow = document.getElementById("btnHarnessReflectNow");
     els.lessonsList = document.getElementById("harnessLessonsList");
+    els.agentModeGroup = document.getElementById("agentModeGroup");
+    try {
+      const savedMode = localStorage.getItem("luuvan_agent_mode");
+      if (savedMode === "single" || savedMode === "multi_2" || savedMode === "multi_3") {
+        localState.agentMode = savedMode;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    syncAgentModeUi();
+  }
+
+  function syncAgentModeUi() {
+    if (!els.agentModeGroup) return;
+    const btns = els.agentModeGroup.querySelectorAll("[data-agent-mode]");
+    btns.forEach((btn) => {
+      const act = btn.dataset.agentMode === localState.agentMode;
+      btn.classList.toggle("is-active", act);
+      btn.setAttribute("aria-pressed", String(act));
+    });
+  }
+
+  function setAgentMode(mode) {
+    const clean = mode === "multi_2" || mode === "multi_3" ? mode : "single";
+    localState.agentMode = clean;
+    try {
+      localStorage.setItem("luuvan_agent_mode", clean);
+    } catch {
+      // ignore storage errors
+    }
+    syncAgentModeUi();
+  }
+
+  function getAgentMode() {
+    return localState.agentMode || "single";
   }
 
   function renderEngineUi(st) {
@@ -392,10 +429,49 @@
     `</div>`;
   }
 
+  function renderAgentTeamHtml(team) {
+    if (!team || typeof team !== "object" || !Array.isArray(team.agents) || !team.agents.length) {
+      return "";
+    }
+    const modeLabel = team.mode === "multi_2" ? "2 Agents Phối hợp" : "Hội đồng 3 Agents";
+    const execHint = team.parallel ? "Chạy song song" : "Chạy tuần tự";
+    const synthRow = team.synthTitle
+      ? `<div class="agent-member-row is-synth">` +
+          `<span class="harness-phase-dot" aria-hidden="true"></span>` +
+          `<span class="agent-member-role">${esc(team.synthTitle)}</span>` +
+        `</div>`
+      : "";
+
+    const rows = team.agents
+      .map((ag) => {
+        const st = ag.status || "pending";
+        const cls = st === "done" ? "is-done" : st === "error" ? "is-err" : st === "running" ? "is-running" : "";
+        const durTxt = typeof ag.duration_ms === "number" && ag.duration_ms > 0 ? `${(ag.duration_ms / 1000).toFixed(1)}s` : "";
+        return `<div class="agent-member-row ${cls}">` +
+          `<span class="harness-phase-dot" aria-hidden="true"></span>` +
+          `<span class="agent-member-role">${esc(ag.role || ag.id || "Agent")}</span>` +
+          (durTxt ? `<span class="agent-member-dur num">${esc(durTxt)}</span>` : "") +
+          (ag.summary ? `<span class="agent-member-sum">${esc(ag.summary)}</span>` : "") +
+        `</div>`;
+      })
+      .join("");
+
+    return `<div class="agent-team-panel" aria-label="Tiến trình phối hợp đa Agent">` +
+      `<div class="agent-team-head"><span>${esc(modeLabel)}</span><span class="agent-team-meta">${esc(execHint)}</span></div>` +
+      `${rows}${synthRow}` +
+    `</div>`;
+  }
+
   function wireDomEvents() {
     bindDom();
     els.btnQwen?.addEventListener("click", () => requestSwitch("ollama"));
     els.btnDeepSeek?.addEventListener("click", () => requestSwitch("deepseek"));
+    els.agentModeGroup?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-agent-mode]");
+      if (btn) {
+        setAgentMode(btn.dataset.agentMode);
+      }
+    });
     els.hooksToggle?.addEventListener("change", () => {
       updateHarnessConfig({ hooks_enabled: els.hooksToggle.checked });
     });
@@ -434,6 +510,9 @@
     renderMatchedLessonsHtml,
     renderHarnessPhasesHtml,
     renderHarnessLessonHtml,
+    renderAgentTeamHtml,
+    getAgentMode,
+    setAgentMode,
     getEngineStatus: () => localState.engineStatus,
   };
 })();

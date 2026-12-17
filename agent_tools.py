@@ -11,6 +11,7 @@ import browser_engine
 import context_engine
 import dot_engine
 import ide_engine
+import office_engine
 import skills_engine
 
 
@@ -31,10 +32,13 @@ EXTENDED_TOOL_SCHEMAS: list[dict] = [
     _schema("ide_read_file", "Read a UTF-8 text file from the active IDE workspace.", {"path": {"type": "string", "description": "Relative file path (e.g. index.html, main.py)."}}, ["path"]),
     _schema("ide_write_file", "Create or overwrite a text file in the active IDE workspace so the user can view/run it immediately without copy-pasting.", {"path": {"type": "string", "description": "Relative path such as index.html, styles.css, app.js, or main.py."}, "content": {"type": "string", "description": "Complete UTF-8 file content."}}, ["path", "content"]),
     _schema("ide_edit_file", "Patch an exact substring in an existing IDE workspace file.", {"path": {"type": "string", "description": "Relative file path."}, "target": {"type": "string", "description": "Exact existing snippet to replace."}, "replacement": {"type": "string", "description": "Replacement snippet."}}, ["path", "target", "replacement"]),
+    _schema("ide_multi_edit", "Atomically apply multiple search/replace hunks in one workspace file.", {"path": {"type": "string", "description": "Relative file path."}, "edits": {"type": "array", "description": "Non-overlapping [{target, replacement}] edits.", "items": {"type": "object", "properties": {"target": {"type": "string"}, "replacement": {"type": "string"}}, "required": ["target", "replacement"]}}}, ["path", "edits"]),
     _schema("ide_delete_file", "Delete a file from the active IDE workspace.", {"path": {"type": "string", "description": "Relative file path to remove."}}, ["path"]),
     _schema("ide_run_command", "Run Python, Node.js, or shell commands inside the active IDE workspace (isolated sandbox). Returns stdout/stderr and any generated charts/images.", {"command": {"type": "string", "description": "Shell command (e.g. pytest, python main.py, node app.js). Optional if entry is given."}, "language": {"type": "string", "description": "auto, python, node, or bash.", "default": "auto"}, "entry": {"type": "string", "description": "Entry file in workspace (e.g. main.py or app.js)."}}, []),
     _schema("ws_mkdir", "Create a directory (including nested folders) in the active IDE workspace.", {"path": {"type": "string", "description": "Relative directory path (e.g. src/components)."}}, ["path"]),
     _schema("ws_rename", "Rename or move a file or directory inside the active IDE workspace.", {"old_path": {"type": "string", "description": "Existing relative path."}, "new_path": {"type": "string", "description": "Target relative path."}}, ["old_path", "new_path"]),
+    _schema("ws_find_files", "Find files recursively by glob or substring pattern in workspace.", {"pattern": {"type": "string", "description": "Glob or substring pattern (e.g. *.py, src/*).", "default": "*"}, "max_results": {"type": "integer", "description": "Max matches (default 200).", "default": 200}}, []),
+    _schema("ws_git", "Run offline Git commands inside workspace (status, diff, log, init, add, commit, branch, checkout, stash).", {"op": {"type": "string", "enum": ["status", "diff", "log", "init", "add", "commit", "branch", "checkout", "stash"], "description": "Git subcommand."}, "args": {"type": "array", "items": {"type": "string"}, "description": "Optional arguments (e.g. ['-m', 'msg'] or ['.'])."}}, ["op"]),
     _schema("ws_search_files", "Search (grep) text or regex across files in the active IDE workspace.", {"query": {"type": "string", "description": "Text or regex pattern to search."}, "glob_pat": {"type": "string", "description": "Optional filename glob filter (e.g. *.py, src/*.js).", "default": ""}, "regex": {"type": "boolean", "description": "Treat query as regular expression.", "default": False}}, ["query"]),
     _schema("ws_compress", "Compress files or folders from the active IDE workspace into a .zip or .tar.gz archive.", {"paths": {"type": "array", "items": {"type": "string"}, "description": "Relative paths to archive (use [\".\"] for the whole workspace)."}, "output_path": {"type": "string", "description": "Output archive path (e.g. dist/bundle.zip or backup.tar.gz)."}, "fmt": {"type": "string", "enum": ["zip", "tar.gz"], "description": "Archive format: zip or tar.gz.", "default": "zip"}}, ["paths", "output_path"]),
     _schema("ws_extract", "Safely extract a .zip, .tar.gz, .tgz, or .tar archive inside the active IDE workspace.", {"archive_path": {"type": "string", "description": "Relative archive path in workspace."}, "dest_dir": {"type": "string", "description": "Optional destination subfolder (empty for workspace root).", "default": ""}}, ["archive_path"]),
@@ -60,6 +64,13 @@ EXTENDED_TOOL_SCHEMAS: list[dict] = [
     _schema("browser_eval_js", "Evaluate a JavaScript expression in the current page context and return JSON-safe result.", {"expression": {"type": "string", "description": "JavaScript expression to evaluate."}}, ["expression"]),
     _schema("browser_session", "Save, load, or clear persistent browser cookies/storage for a named profile.", {"op": {"type": "string", "enum": ["save", "load", "clear"], "description": "Session operation."}, "profile": {"type": "string", "description": "Profile name (e.g. default).", "default": "default"}}, ["op"]),
 
+    # --- Office Suite & Business/Data Analytics ---
+    _schema("office_create_docx", "Create a styled Word (.docx) document with headings, paragraphs, bullets, tables, and instant download card.", {"path": {"type": "string", "description": "Output .docx path (e.g. reports/ke_hoach.docx)."}, "title": {"type": "string", "description": "Document main title."}, "subtitle": {"type": "string", "description": "Optional subtitle.", "default": ""}, "author": {"type": "string", "description": "Author name.", "default": "Lưu Vân AI"}, "sections": {"type": "array", "description": "Sections with heading, paragraphs, bullets, table {headers, rows}, callout.", "items": {"type": "object"}}}, ["path", "title", "sections"]),
+    _schema("office_create_xlsx", "Create a multi-sheet styled Excel (.xlsx) workbook supporting live Excel formulas (=SUM, =AVERAGE, etc.).", {"path": {"type": "string", "description": "Output .xlsx path (e.g. finance/ngan_sach.xlsx)."}, "sheets": {"type": "array", "description": "Sheets array [{name, headers, rows}]. Use =FORMULA for dynamic totals.", "items": {"type": "object"}}}, ["path", "sheets"]),
+    _schema("office_create_pdf", "Create a crisp Unicode Vietnamese PDF document with headings, bullets, and formatted tables.", {"path": {"type": "string", "description": "Output .pdf path (e.g. reports/bao_cao.pdf)."}, "title": {"type": "string", "description": "PDF main title."}, "subtitle": {"type": "string", "description": "Optional subtitle.", "default": ""}, "sections": {"type": "array", "description": "Structured sections list.", "items": {"type": "object"}}}, ["path", "title", "sections"]),
+    _schema("office_create_slides", "Create an interactive 16:9 presentation slide deck (.html Canvas-playable and optional .pptx).", {"path": {"type": "string", "description": "Output deck path (e.g. pitch.html or pitch.pptx)."}, "title": {"type": "string", "description": "Deck cover title."}, "subtitle": {"type": "string", "description": "Cover subtitle.", "default": ""}, "theme": {"type": "string", "enum": ["dark", "light"], "description": "Deck color theme.", "default": "dark"}, "slides": {"type": "array", "description": "List of slides [{title, bullets, stat, stat_label, note}].", "items": {"type": "object"}}, "also_pptx": {"type": "boolean", "description": "Also export native .pptx file.", "default": False}}, ["path", "title", "slides"]),
+    _schema("data_analyze_file", "Profile CSV, XLSX, or JSON dataset in workspace into column statistics, nulls, and sample rows.", {"path": {"type": "string", "description": "Relative .csv, .xlsx, or .json path in workspace."}, "max_rows": {"type": "integer", "description": "Max rows to scan (default 5000).", "default": 5000}}, ["path"]),
+
     # --- Claude Cowork & ChatGPT Dot ---
     _schema("plan_update", "Publish or update your multi-step Cowork execution checklist for the user UI.", {"goal": {"type": "string", "description": "Short goal summary."}, "steps": {"type": "array", "description": "Ordered step list.", "items": {"type": "object", "properties": {"title": {"type": "string"}, "status": {"type": "string", "enum": ["pending", "in_progress", "done", "failed"]}}, "required": ["title", "status"]}}}, ["goal", "steps"]),
     _schema("memory_save", "Save an important user preference, coding standard, or project fact to persistent long-term Dot memory.", {"key": {"type": "string", "description": "Short memory label."}, "content": {"type": "string", "description": "Fact or preference to remember."}, "category": {"type": "string", "description": "preference, project, profile, or general.", "default": "general"}}, ["key", "content"]),
@@ -72,9 +83,13 @@ TOOL_GROUPS: dict[str, tuple[str, ...]] = {
     "web_search": ("web_search", "fetch_webpage", "get_current_time"),
     "run_python": ("run_python",),
     "ide_workspace": (
-        "ide_list_files", "ide_read_file", "ide_write_file", "ide_edit_file",
-        "ide_delete_file", "ide_run_command", "ws_mkdir", "ws_rename",
-        "ws_search_files", "ws_compress", "ws_extract", "ws_read_document", "ws_send_file",
+        "ide_list_files", "ide_read_file", "ide_write_file", "ide_edit_file", "ide_multi_edit",
+        "ide_delete_file", "ide_run_command", "ws_mkdir", "ws_rename", "ws_find_files",
+        "ws_search_files", "ws_git", "ws_compress", "ws_extract", "ws_read_document", "ws_send_file",
+    ),
+    "office_suite": (
+        "office_create_docx", "office_create_xlsx", "office_create_pdf", "office_create_slides",
+        "data_analyze_file", "ws_read_document", "ws_send_file",
     ),
     "browser_auto": (
         "browser_open", "browser_click", "browser_type", "browser_select", "browser_hover",
@@ -86,7 +101,8 @@ TOOL_GROUPS: dict[str, tuple[str, ...]] = {
 }
 
 EXTENDED_TOOL_META: list[dict] = [
-    {"id": "ide_workspace", "name": "IDE & Canvas", "description": "Tạo/sửa tệp đa file, nén/giải nén, đọc PDF/DOCX/XLSX, gửi tệp và chạy Python/Node/Bash."},
+    {"id": "ide_workspace", "name": "IDE & Canvas", "description": "Tạo/sửa nhiều vùng tệp, Git, nén/giải nén và chạy Python/Node/Bash."},
+    {"id": "office_suite", "name": "Văn phòng & Báo cáo", "description": "Tạo Word (.docx), Excel (.xlsx có công thức), PDF tiếng Việt, Slide và phân tích bảng."},
     {"id": "browser_auto", "name": "Browser Auto", "description": "Điều khiển Chromium với Set-of-Mark [index], đa tab, upload/download, xuất PDF và phiên cookie."},
     {"id": "cowork_dot", "name": "Cowork & Dot", "description": "Lập kế hoạch đa bước, lưu bộ nhớ dài hạn và chạy tác vụ tự chủ."},
 ]
@@ -135,10 +151,14 @@ def build_extended_prompt_hints(enabled_ids: list[str], ws_id: str) -> list[str]
             files = []
         flist = ", ".join(files) if files else "(trống)"
         lines.append(
-            f"- IDE Workspace `{ws_id}` (tệp hiện có: {flist}): Ghi/sửa mã trực tiếp bằng `ide_write_file` / `ide_edit_file` (không bắt người dùng copy-paste), tổ chức thư mục bằng `ws_mkdir` / `ws_rename`, và chạy kiểm chứng qua `ide_run_command`."
+            f"- IDE Workspace `{ws_id}` (tệp hiện có: {flist}): Ghi/sửa mã trực tiếp bằng `ide_write_file`, `ide_edit_file` hoặc `ide_multi_edit` (atomic nhiều đoạn), tìm file bằng `ws_find_files`/`ws_search_files`, quản lý Git bằng `ws_git` và chạy kiểm chứng qua `ide_run_command`."
         )
         lines.append(
-            "- Tìm kiếm, tài liệu & đóng gói (`ws_search_files`, `ws_read_document`, `ws_compress`, `ws_extract`, `ws_send_file`): Dùng `ws_search_files` để tìm nhanh mã nguồn/chuỗi; `ws_read_document` để đọc PDF/DOCX/XLSX/CSV thành Markdown; `ws_compress`/`ws_extract` để nén/giải nén; và luôn gọi `ws_send_file(path, caption)` khi hoàn tất tệp sản phẩm (ZIP, PDF, XLSX, ảnh...) để gửi thẻ tải xuống ngay trong chat."
+            "- Tài liệu, đóng gói & gửi tệp (`ws_read_document`, `ws_compress`, `ws_extract`, `ws_send_file`): Đọc PDF/DOCX/XLSX/CSV qua `ws_read_document`; gửi tệp sản phẩm ngay trong chat qua `ws_send_file`."
+        )
+    if "office_suite" in s or (s & set(TOOL_GROUPS["office_suite"])):
+        lines.append(
+            "- Bộ Văn phòng & Dữ liệu (`office_create_docx`, `office_create_xlsx`, `office_create_pdf`, `office_create_slides`, `data_analyze_file`): Tạo trực tiếp file Word/Excel (dùng công thức `=SUM(...)` thật)/PDF tiếng Việt/Slide 16:9 kèm thẻ tải xuống ngay, và dùng `data_analyze_file` soi thống kê trước khi lập báo cáo."
         )
     if "browser_auto" in s or (s & set(TOOL_GROUPS["browser_auto"])):
         lines.append(
@@ -217,6 +237,25 @@ def _ws_event(ws_id: str, active_file: str | None = None, preview_exts: tuple[st
     }
 
 
+def _build_file_event(ws_id: str, norm_path: str, caption: str = "") -> tuple[int, dict]:
+    root = ide_engine._ws_root(ws_id)
+    target, clean_rel = ide_engine._jail_path(root, norm_path)
+    size = target.stat().st_size if target.is_file() else 0
+    mime, _ = mimetypes.guess_type(str(target))
+    if target.suffix.lower() == ".svg":
+        mime = "image/svg+xml"
+    mime = mime or "application/octet-stream"
+    return size, {
+        "workspace_id": ws_id,
+        "path": clean_rel,
+        "name": Path(clean_rel).name,
+        "size": size,
+        "mime": mime,
+        "caption": str(caption or "").strip(),
+        "download_url": f"/api/workspace/{ws_id}/download?path={urllib.parse.quote(clean_rel)}",
+    }
+
+
 def dispatch_extended(name: str, args: dict, ws_id: str, session_id: str = "default") -> dict | None:
     try:
         safe_sid = context_engine.validate_session_id(session_id)
@@ -269,6 +308,49 @@ def dispatch_extended(name: str, args: dict, ws_id: str, session_id: str = "defa
             if res.get("path"):
                 context_engine.record_touched_file(safe_sid, str(res["path"]))
             out_res["workspace_event"] = _ws_event(ws_id, active_file=res.get("path"))
+        return out_res
+
+    if name == "ide_multi_edit":
+        raw_edits = args.get("edits") if isinstance(args.get("edits"), list) else []
+        res = ide_engine.multi_edit_file(ws_id, str(args.get("path", "")), raw_edits)
+        ok = bool(res.get("ok"))
+        out_res = {
+            "ok": ok,
+            "summary": f"Đã sửa {res.get('edits_applied', 0)} đoạn trong {res.get('path')}" if ok else (res.get("error") or "Lỗi sửa nhiều đoạn"),
+            "sources": [],
+            "output": f"Đã cập nhật nguyên tử {res.get('edits_applied', 0)} đoạn trong `{res.get('path')}`." if ok else str(res.get("error")),
+        }
+        if ok:
+            if res.get("path"):
+                context_engine.record_touched_file(safe_sid, str(res["path"]))
+            out_res["workspace_event"] = _ws_event(ws_id, active_file=res.get("path"))
+        return out_res
+
+    if name == "ws_find_files":
+        res = ide_engine.find_files(ws_id, str(args.get("pattern", "*")), int(args.get("max_results", 200) or 200))
+        matches = res.get("matches") or []
+        lines = [
+            f"- `{m['path']}` ({m['size']}B" + (f", {m['lines']} dòng)" if m.get("lines") is not None else ", binary)")
+            for m in matches[:150]
+        ]
+        return {
+            "ok": True,
+            "summary": f"Tìm thấy {res.get('count', 0)} tệp ({res.get('pattern')})",
+            "sources": [],
+            "output": "\n".join(lines) or f"Không có tệp nào khớp `{res.get('pattern')}`.",
+        }
+
+    if name == "ws_git":
+        res = ide_engine.git_command(ws_id, str(args.get("op", "")), args.get("args"))
+        ok = bool(res.get("ok"))
+        out_res = {
+            "ok": ok,
+            "summary": f"git {res.get('op', args.get('op', ''))} ({'OK' if ok else 'ERR'})",
+            "sources": [],
+            "output": str(res.get("output") or ""),
+        }
+        if ok and str(res.get("op") or "") in ("init", "checkout", "stash", "commit"):
+            out_res["workspace_event"] = _ws_event(ws_id, active_file=None)
         return out_res
 
     if name == "ide_delete_file":
@@ -412,28 +494,79 @@ def dispatch_extended(name: str, args: dict, ws_id: str, session_id: str = "defa
                 "sources": [],
                 "output": f"Lỗi: không tìm thấy tệp `{norm_path}` trong workspace `{ws_id}`.",
             }
-        size = target.stat().st_size
-        mime, _ = mimetypes.guess_type(str(target))
-        if target.suffix.lower() == ".svg":
-            mime = "image/svg+xml"
-        mime = mime or "application/octet-stream"
-        basename = Path(norm_path).name
         caption = str(args.get("caption") or "").strip()
-        download_url = f"/api/workspace/{ws_id}/download?path={urllib.parse.quote(norm_path)}"
+        size, fev = _build_file_event(ws_id, norm_path, caption=caption)
         return {
             "ok": True,
-            "summary": f"Đã đính kèm tệp {basename} ({size}B)",
+            "summary": f"Đã đính kèm tệp {fev['name']} ({size}B)",
             "sources": [],
             "output": f"Đã gửi thẻ tải xuống tệp `{norm_path}` ({size} bytes) trong chat.",
-            "file_event": {
-                "workspace_id": ws_id,
-                "path": norm_path,
-                "name": basename,
-                "size": size,
-                "mime": mime,
-                "caption": caption,
-                "download_url": download_url,
-            },
+            "file_event": fev,
+        }
+
+    if name in ("office_create_docx", "office_create_xlsx", "office_create_pdf", "office_create_slides"):
+        if name == "office_create_docx":
+            res = office_engine.create_docx(
+                ws_id,
+                str(args.get("path", "report.docx")),
+                str(args.get("title", "Báo cáo")),
+                subtitle=str(args.get("subtitle", "")),
+                author=str(args.get("author", "Lưu Vân AI")),
+                sections=args.get("sections"),
+            )
+            kind_lbl = "Word (.docx)"
+        elif name == "office_create_xlsx":
+            res = office_engine.create_xlsx(
+                ws_id,
+                str(args.get("path", "sheet.xlsx")),
+                sheets=args.get("sheets"),
+            )
+            kind_lbl = "Excel (.xlsx)"
+        elif name == "office_create_pdf":
+            res = office_engine.create_pdf(
+                ws_id,
+                str(args.get("path", "report.pdf")),
+                str(args.get("title", "Báo cáo")),
+                subtitle=str(args.get("subtitle", "")),
+                sections=args.get("sections"),
+            )
+            kind_lbl = "PDF"
+        else:
+            res = office_engine.create_slides(
+                ws_id,
+                str(args.get("path", "deck.html")),
+                str(args.get("title", "Bài thuyết trình")),
+                subtitle=str(args.get("subtitle", "")),
+                theme=str(args.get("theme", "dark")),
+                slides=args.get("slides"),
+                also_pptx=bool(args.get("also_pptx", False)),
+            )
+            kind_lbl = "Slide thuyết trình"
+
+        if not res.get("ok"):
+            return {"ok": False, "summary": f"Lỗi tạo {kind_lbl}", "sources": [], "output": str(res.get("error") or "Không thể tạo tệp")}
+
+        out_path = str(res["path"])
+        context_engine.record_touched_file(safe_sid, out_path)
+        size, fev = _build_file_event(ws_id, out_path, caption=kind_lbl)
+        extra_msg = f" (kèm {res['pptx_path']})" if res.get("pptx_path") else ""
+        return {
+            "ok": True,
+            "summary": f"Đã tạo {kind_lbl} {out_path} ({size}B)",
+            "sources": [],
+            "output": f"Đã tạo thành công {kind_lbl} `{out_path}` ({size} bytes){extra_msg} và gửi thẻ tải xuống trong chat.",
+            "workspace_event": _ws_event(ws_id, active_file=out_path),
+            "file_event": fev,
+        }
+
+    if name == "data_analyze_file":
+        res = office_engine.analyze_data_file(ws_id, str(args.get("path", "")), int(args.get("max_rows", 5000) or 5000))
+        ok = bool(res.get("ok"))
+        return {
+            "ok": ok,
+            "summary": str(res.get("summary") or (res.get("error") or "Lỗi phân tích dữ liệu")),
+            "sources": [],
+            "output": str(res.get("markdown") or "") if ok else str(res.get("error") or "Lỗi phân tích dữ liệu"),
         }
 
     # --- Browser actions ---

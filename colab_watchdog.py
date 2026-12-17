@@ -368,6 +368,25 @@ def ensure_ollama(allow_warm: bool = True) -> bool:
     return False
 
 
+def _detect_gpu_label() -> str:
+    env_lbl = (os.environ.get("LUUVAN_GPU_LABEL") or "").strip()
+    if env_lbl:
+        return env_lbl
+    try:
+        r = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            stdin=subprocess.DEVNULL,
+        )
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip().splitlines()[0].strip()
+    except Exception:
+        pass
+    return "NVIDIA GPU"
+
+
 def ensure_server() -> bool:
     """Verify Luu Van AI server.py on port 8790 is healthy; relaunch if down."""
     try:
@@ -409,7 +428,7 @@ def ensure_server() -> bool:
                 "--ollama-port",
                 "11434",
                 "--gpu-label",
-                "NVIDIA A100-SXM4-80GB",
+                _detect_gpu_label(),
             ],
             cwd="/content/luuvan-ai",
             env=env,

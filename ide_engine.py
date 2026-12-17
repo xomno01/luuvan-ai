@@ -343,6 +343,45 @@ def edit_file(ws_id: str, rel_path: str, target_str: str, replacement: str) -> d
     return res
 
 
+def multi_edit_file(ws_id: str, rel_path: str, edits: list[dict]) -> dict:
+    """Atomically apply multiple non-overlapping search/replace hunks to one workspace file."""
+    cur = read_file(ws_id, rel_path)
+    if not cur.get("ok"):
+        return cur
+    if not isinstance(edits, list) or not edits:
+        return {"ok": False, "path": cur["path"], "error": "Danh sách edits không được rỗng."}
+
+    text = cur["content"]
+    spans: list[tuple[int, int, str]] = []
+    for idx, item in enumerate(edits, 1):
+        if not isinstance(item, dict):
+            return {"ok": False, "path": cur["path"], "error": f"Hunk #{idx} phải là object."}
+        t = str(item.get("target") or "")
+        rep = str(item.get("replacement") if item.get("replacement") is not None else "")
+        if not t:
+            return {"ok": False, "path": cur["path"], "error": f"Hunk #{idx} có target rỗng."}
+        cnt = text.count(t)
+        if cnt == 0:
+            return {"ok": False, "path": cur["path"], "error": f"Hunk #{idx} không tìm thấy đoạn mã khớp trong `{cur['path']}`."}
+        if cnt > 1:
+            return {"ok": False, "path": cur["path"], "error": f"Hunk #{idx} xuất hiện {cnt} lần — hãy thêm ngữ cảnh xung quanh để duy nhất."}
+        start = text.index(t)
+        end = start + len(t)
+        for s0, e0, _ in spans:
+            if not (end <= s0 or start >= e0):
+                return {"ok": False, "path": cur["path"], "error": f"Hunk #{idx} bị chồng lấn với một hunk khác."}
+        spans.append((start, end, rep))
+
+    spans.sort(key=lambda sp: sp[0], reverse=True)
+    updated = text
+    for start, end, rep in spans:
+        updated = updated[:start] + rep + updated[end:]
+
+    res = write_file(ws_id, cur["path"], updated)
+    res["edits_applied"] = len(spans)
+    return res
+
+
 def delete_file(ws_id: str, rel_path: str) -> dict:
     root = _ws_root(ws_id)
     target, norm_rel = _jail_path(root, rel_path)
@@ -1254,3 +1293,114 @@ def export_workspace_zip(ws_id: str) -> bytes:
         for f in list_files(ws_id):
             zf.write(root / f["path"], arcname=f["path"])
     return buf.getvalue()
+
+
+def find_files(ws_id: str, pattern: str = "*", max_results: int = 200) -> dict:
+    """Recursively find workspace files matching a glob or substring pattern, with line counts."""
+    root = _ws_root(ws_id)
+    pat = str(pattern or "*").strip() or "*"
+    cap = max(1, min(int(max_results or 200), 500))
+    all_files = list_files(ws_id)
+    matches: list[dict] = []
+    pat_low = pat.lower()
+
+    for f in all_files:
+        rel = str(f.get("path") or "")
+        name = Path(rel).name
+        if pat == "*" or fnmatch.fnmatch(rel.lower(), pat_low) or fnmatch.fnmatch(name.lower(), pat_low) or (pat_low in rel.lower()):
+            line_cnt: int | None = None
+            fpath = root / rel
+            if fpath.is_file() and f.get("size", 0) <= MAX_FILE_BYTES:
+                try:
+                    raw = fpath.read_bytes()
+                    if b"\x00" not in raw[:2048]:
+                        line_cnt = raw.count(b"\n") + (1 if raw else 0)
+                except OSError:
+                    pass
+            matches.append({"path": rel, "size": f.get("size", 0), "lines": line_cnt})
+            if len(matches) >= cap:
+                break
+
+    return {"ok": True, "pattern": pat, "count": len(matches), "matches": matches}
+
+
+_ALLOWED_GIT_OPS = frozenset({"status", "diff", "log", "init", "add", "commit", "branch", "checkout", "stash"})
+_BLOCKED_GIT_FLAGS = ("--exec", "--upload-pack", "--receive-pack", "--git-dir", "--work-tree", "--config", "-c")
+
+
+def git_command(ws_id: str, op: str, args: list[str] | str | None = None) -> dict:
+    """Execute allowlisted offline Git operations strictly inside the workspace root."""
+    root = _ws_root(ws_id)
+    git_bin = shutil.which("git")
+    if not git_bin:
+        return {"ok": False, "exit_code": 1, "output": "Máy chủ chưa cài đặt `git`."}
+
+    clean_op = str(op or "").strip().lower()
+    if clean_op not in _ALLOWED_GIT_OPS:
+        return {
+            "ok": False,
+            "exit_code": 1,
+            "output": f"Lệnh git `{op}` không được phép. Chỉ hỗ trợ: {', '.join(sorted(_ALLOWED_GIT_OPS))}.",
+        }
+
+    if isinstance(args, str):
+        import shlex
+        try:
+            extra = shlex.split(args, posix=(os.name != "nt"))
+        except ValueError as exc:
+            return {"ok": False, "exit_code": 1, "output": f"Tham số git không hợp lệ: {exc}"}
+    elif isinstance(args, list):
+        extra = [str(x) for x in args if str(x)]
+    else:
+        extra = []
+
+    for tok in extra:
+        low = tok.lower()
+        if any(low == bf or low.startswith(bf + "=") for bf in _BLOCKED_GIT_FLAGS):
+            return {"ok": False, "exit_code": 1, "output": f"Từ chối cờ git không an toàn: {tok}"}
+        if ".." in tok.replace("\\", "/").split("/") or tok.startswith("/") or re.match(r"^[A-Za-z]:", tok):
+            return {"ok": False, "exit_code": 1, "output": f"Từ chối đường dẫn ngoài workspace: {tok}"}
+
+    if clean_op == "log" and not any(a.startswith("-") for a in extra):
+        extra = ["-n", "12", "--oneline"] + extra
+    if clean_op == "status" and not extra:
+        extra = ["--short", "--branch"]
+
+    env = _clean_runner_env(root)
+    env.update({
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_AUTHOR_NAME": "Luu Van AI",
+        "GIT_AUTHOR_EMAIL": "ai@luuvan.local",
+        "GIT_COMMITTER_NAME": "Luu Van AI",
+        "GIT_COMMITTER_EMAIL": "ai@luuvan.local",
+    })
+    if os.name == "posix":
+        # Preserve /usr/bin in PATH (already in _clean_runner_env)
+        pass
+
+    argv = [git_bin, clean_op, *extra]
+    try:
+        proc = subprocess.run(
+            argv,
+            cwd=str(root),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+        )
+        out = ((proc.stdout or "") + (f"\n[stderr]\n{proc.stderr}" if proc.stderr else "")).strip()
+        if len(out) > MAX_CMD_OUTPUT_CHARS:
+            out = out[:MAX_CMD_OUTPUT_CHARS] + "\n...[đã cắt bớt]"
+        return {
+            "ok": proc.returncode == 0,
+            "op": clean_op,
+            "exit_code": proc.returncode,
+            "output": out or f"(git {clean_op} thoát mã {proc.returncode}, không có output.)",
+        }
+    except Exception as exc:
+        return {"ok": False, "op": clean_op, "exit_code": 1, "output": f"Lỗi chạy git {clean_op}: {exc}"}

@@ -327,7 +327,7 @@ def run_post_tool_hooks(
         if (
             cfg.get("auto_syntax_check", True)
             and res.get("ok")
-            and tool_name in ("ide_write_file", "ide_edit_file")
+            and tool_name in ("ide_write_file", "ide_edit_file", "ide_multi_edit")
         ):
             rel_path = str((tool_args or {}).get("path") or "")
             syn_ok, syn_msg = _check_file_syntax(ws_id, rel_path)

@@ -21,34 +21,195 @@ DEEPSEEK_MODEL_ID = "deepseek-v4.1-flash-uncensored"
 DEEPSEEK_DISPLAY_NAME = "DeepSeek-V4.1-Flash 748B Uncensored"
 DEEPSEEK_HOST = os.environ.get("LUUVAN_DEEPSEEK_HOST", "127.0.0.1").strip() or "127.0.0.1"
 DEEPSEEK_PORT = int(os.environ.get("LUUVAN_DEEPSEEK_PORT", "11436") or 11436)
-DEEPSEEK_BIN = Path(
-    os.environ.get(
-        "LUUVAN_LLAMA_SERVER_BIN",
-        "/mnt/local-scratch/llama-cpp/llama-b13414/llama-server",
-    )
-)
-DEEPSEEK_LIB_DIRS = os.environ.get(
-    "LUUVAN_LLAMA_LIB_DIRS",
-    "/mnt/local-scratch/llama-cpp/cudart-llama-b13414-bin-ubuntu-cuda-12.8-x64:/mnt/local-scratch/llama-cpp/llama-b13414",
-)
-DEEPSEEK_MODEL_PATH = Path(
-    os.environ.get(
-        "LUUVAN_DEEPSEEK_GGUF",
-        "/mnt/local-scratch/deepseek-v41/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00001-of-00007.gguf",
-    )
-)
-DEEPSEEK_LOG = Path(
-    os.environ.get("LUUVAN_DEEPSEEK_LOG", "/mnt/local-scratch/ds41_server.log")
-)
+DEEPSEEK_SHARD_NAME = "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00001-of-00007.gguf"
 DEEPSEEK_SHARD_GLOB = "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-*-of-00007.gguf"
-DEEPSEEK_NCMOE = str(os.environ.get("LUUVAN_DEEPSEEK_NCMOE", "22") or "22")
-DEEPSEEK_CTX = str(os.environ.get("LUUVAN_DEEPSEEK_CTX", "8192") or "8192")
-DEEPSEEK_THREADS = str(os.environ.get("LUUVAN_DEEPSEEK_THREADS", "6") or "6")
+DEEPSEEK_LOG = Path(
+    os.environ.get("LUUVAN_DEEPSEEK_LOG")
+    or ("/mnt/local-scratch/ds41_server.log" if Path("/mnt/local-scratch").is_dir() else "/content/ds41_server.log")
+)
+DEEPSEEK_CTX = str(os.environ.get("LUUVAN_DEEPSEEK_CTX", "24576") or "24576")
 DEFAULT_QWEN_MODEL = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
 SWITCH_STALE_SEC = 360.0
 
 _STATE_LOCK = threading.Lock()
+_HW_LOCK = threading.Lock()
+_HW_STATIC_CACHE: dict | None = None
 _SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)
+
+
+def resolve_deepseek_paths() -> tuple[Path, str, Path]:
+    """Locate llama-server binary, CUDA library path, and DeepSeek shard 1 across scratch/content."""
+    env_bin = (os.environ.get("LUUVAN_LLAMA_SERVER_BIN") or "").strip()
+    env_libs = (os.environ.get("LUUVAN_LLAMA_LIB_DIRS") or "").strip()
+    env_gguf = (os.environ.get("LUUVAN_DEEPSEEK_GGUF") or "").strip()
+
+    bin_candidates = ([Path(env_bin)] if env_bin else []) + [
+        Path("/mnt/local-scratch/llama-cpp/llama-b13414/llama-server"),
+        Path("/content/llama-cpp/llama-b13414/llama-server"),
+    ]
+    bin_path = next((p for p in bin_candidates if p.is_file()), bin_candidates[0])
+
+    if env_libs:
+        lib_dirs = env_libs
+    elif Path("/content/llama-cpp/llama-b13414/llama-server").is_file() and not Path("/mnt/local-scratch/llama-cpp/llama-b13414/llama-server").is_file():
+        lib_dirs = "/content/llama-cpp/cudart-llama-b13414-bin-ubuntu-cuda-12.8-x64:/content/llama-cpp/llama-b13414"
+    else:
+        lib_dirs = "/mnt/local-scratch/llama-cpp/cudart-llama-b13414-bin-ubuntu-cuda-12.8-x64:/mnt/local-scratch/llama-cpp/llama-b13414"
+
+    gguf_candidates = ([Path(env_gguf)] if env_gguf else []) + [
+        Path(f"/mnt/local-scratch/deepseek-v41/{DEEPSEEK_SHARD_NAME}"),
+        Path(f"/content/deepseek-v41/{DEEPSEEK_SHARD_NAME}"),
+    ]
+    model_path = next((p for p in gguf_candidates if p.is_file()), gguf_candidates[0])
+    return bin_path, lib_dirs, model_path
+
+
+def _read_gpu_identity() -> tuple[str, int]:
+    try:
+        proc = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            stdin=subprocess.DEVNULL,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            parts = [c.strip() for c in proc.stdout.strip().splitlines()[0].split(",")]
+            name = parts[0] if parts else "NVIDIA GPU"
+            vram_mb = int(round(float(parts[1]))) if len(parts) >= 2 else 0
+            return name, vram_mb
+    except Exception:
+        pass
+    return "Self-Hosted GPU", 0
+
+
+def _read_cpu_and_ram() -> tuple[int, int, float]:
+    logical = max(1, int(os.cpu_count() or 8))
+    phys = max(2, logical // 2)
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.is_file():
+        try:
+            pairs: set[tuple[str, str]] = set()
+            phys_id = "0"
+            core_id = None
+            for ln in cpuinfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if not ln.strip():
+                    if core_id is not None:
+                        pairs.add((phys_id, core_id))
+                    phys_id, core_id = "0", None
+                elif ln.startswith("physical id"):
+                    phys_id = ln.split(":", 1)[1].strip()
+                elif ln.startswith("core id"):
+                    core_id = ln.split(":", 1)[1].strip()
+            if core_id is not None:
+                pairs.add((phys_id, core_id))
+            if pairs:
+                phys = len(pairs)
+        except Exception:
+            pass
+    ram_gb = 0.0
+    meminfo = Path("/proc/meminfo")
+    if meminfo.is_file():
+        try:
+            for ln in meminfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if ln.startswith("MemTotal:"):
+                    kb = int(ln.split()[1])
+                    ram_gb = round(kb / 1_048_576, 1)
+                    break
+        except Exception:
+            pass
+    return phys, logical, ram_gb
+
+
+def _short_gpu_label(gpu_name: str, vram_mb: int) -> str:
+    low = gpu_name.lower()
+    if "rtx pro 6000" in low:
+        return "G4 RTX PRO 6000 96 GB"
+    if "a100" in low:
+        return "A100 80 GB" if vram_mb >= 70000 else "A100 40 GB"
+    if "h100" in low:
+        return "H100 80 GB"
+    if "l4" in low and "l40" not in low:
+        return "L4 24 GB"
+    return gpu_name or "GPU"
+
+
+def detect_hardware_profile(
+    vram_override_mb: int | None = None,
+    gpu_name_override: str | None = None,
+    phys_cores_override: int | None = None,
+    logical_cores_override: int | None = None,
+) -> dict:
+    """Detect GPU VRAM tier, CPU cores, and optimal DeepSeek-V4.1 llama-server parameters."""
+    global _HW_STATIC_CACHE
+    has_override = any(
+        x is not None
+        for x in (vram_override_mb, gpu_name_override, phys_cores_override, logical_cores_override)
+    )
+    if not has_override:
+        with _HW_LOCK:
+            if _HW_STATIC_CACHE is not None and _HW_STATIC_CACHE.get("vram_total_mb", 0) > 0:
+                return {**_HW_STATIC_CACHE, "deepseek_tuning": dict(_HW_STATIC_CACHE["deepseek_tuning"])}
+
+    gpu_name, vram_mb = _read_gpu_identity()
+    phys_cores, logical_cores, ram_gb = _read_cpu_and_ram()
+
+    if gpu_name_override is not None:
+        gpu_name = str(gpu_name_override)
+    if vram_override_mb is not None:
+        vram_mb = int(vram_override_mb)
+    if phys_cores_override is not None:
+        phys_cores = max(1, int(phys_cores_override))
+    if logical_cores_override is not None:
+        logical_cores = max(phys_cores, int(logical_cores_override))
+
+    if vram_mb >= 90000:
+        tier = "g4_96gb"
+        ncmoe_def, cache_def, share_def, ctx_def, ubatch_def = 10, 6144, "0.25", 24576, 1024
+    elif vram_mb >= 76000:
+        tier = "a100_80gb"
+        ncmoe_def, cache_def, share_def, ctx_def, ubatch_def = 17, 4096, "0.25", 16384, 1024
+    else:
+        tier = "fallback_gpu"
+        ncmoe_def, cache_def, share_def, ctx_def, ubatch_def = 34, 2048, "0.35", 8192, 512
+
+    ncmoe = int(os.environ.get("LUUVAN_DEEPSEEK_NCMOE", str(ncmoe_def)) or ncmoe_def)
+    moe_cache_mib = int(os.environ.get("LUUVAN_DEEPSEEK_MOE_CACHE_MIB", str(cache_def)) or cache_def)
+    moe_cache_cpu_share = str(os.environ.get("LUUVAN_DEEPSEEK_MOE_CPU_SHARE", share_def) or share_def)
+    ctx = int(os.environ.get("LUUVAN_DEEPSEEK_CTX", str(ctx_def)) or ctx_def)
+    np_slots = int(os.environ.get("LUUVAN_DEEPSEEK_NP", "1") or 1)
+    batch = int(os.environ.get("LUUVAN_DEEPSEEK_BATCH", "2048") or 2048)
+    ubatch = int(os.environ.get("LUUVAN_DEEPSEEK_UBATCH", str(ubatch_def)) or ubatch_def)
+    threads = int(os.environ.get("LUUVAN_DEEPSEEK_THREADS", str(max(2, phys_cores))) or max(2, phys_cores))
+    tb_default = min(max(threads, logical_cores), 16)
+    threads_batch = int(os.environ.get("LUUVAN_DEEPSEEK_THREADS_BATCH", str(tb_default)) or tb_default)
+
+    prof = {
+        "gpu_name": gpu_name,
+        "gpu_short": _short_gpu_label(gpu_name, vram_mb),
+        "vram_total_mb": vram_mb,
+        "phys_cores": phys_cores,
+        "logical_cores": logical_cores,
+        "ram_gb": ram_gb,
+        "tier": tier,
+        "deepseek_tuning": {
+            "tier": tier,
+            "ncmoe": ncmoe,
+            "moe_cache_mib": moe_cache_mib,
+            "moe_cache_cpu_share": moe_cache_cpu_share,
+            "ctx": ctx,
+            "np": np_slots,
+            "batch": batch,
+            "ubatch": ubatch,
+            "threads": threads,
+            "threads_batch": threads_batch,
+            "cache_reuse": 256,
+        },
+    }
+    if not has_override and vram_mb > 0:
+        with _HW_LOCK:
+            _HW_STATIC_CACHE = {**prof, "deepseek_tuning": dict(prof["deepseek_tuning"])}
+    return prof
 
 
 def _utc_iso() -> str:
@@ -109,10 +270,11 @@ def is_deepseek_model(model_name: str | None) -> bool:
 
 
 def is_deepseek_available() -> bool:
-    """Verify llama-server binary and all 7 DeepSeek-V4.1 shards exist on NVMe scratch."""
-    if not DEEPSEEK_BIN.is_file() or not DEEPSEEK_MODEL_PATH.is_file():
+    """Verify llama-server binary and all 7 DeepSeek-V4.1 shards exist on NVMe/content storage."""
+    bin_path, _, model_path = resolve_deepseek_paths()
+    if not bin_path.is_file() or not model_path.is_file():
         return False
-    shards = list(DEEPSEEK_MODEL_PATH.parent.glob(DEEPSEEK_SHARD_GLOB))
+    shards = list(model_path.parent.glob(DEEPSEEK_SHARD_GLOB))
     return len(shards) >= 7
 
 
@@ -218,8 +380,9 @@ def _warm_ollama_qwen(ollama_host: str, ollama_port: int, qwen_model: str) -> tu
 def _find_deepseek_pids() -> list[int]:
     if os.name == "nt":
         return []
+    bin_path, _, _ = resolve_deepseek_paths()
     pids: list[int] = []
-    for pat in (str(DEEPSEEK_BIN), f"llama-server.*{DEEPSEEK_PORT}"):
+    for pat in (str(bin_path), f"llama-server.*{DEEPSEEK_PORT}"):
         try:
             proc = subprocess.run(
                 ["pgrep", "-f", pat],
@@ -264,6 +427,7 @@ def get_virtual_deepseek_model() -> dict | None:
     """Return synthetic /api/tags entry when DeepSeek-V4.1 shards + binary are on disk."""
     if not is_deepseek_available():
         return None
+    tuning = detect_hardware_profile()["deepseek_tuning"]
     return {
         "name": DEEPSEEK_MODEL_ID,
         "model": DEEPSEEK_MODEL_ID,
@@ -273,7 +437,7 @@ def get_virtual_deepseek_model() -> dict | None:
             "families": ["deepseek41"],
             "parameter_size": "748B MoE (16B active)",
             "quantization_level": "IQ2_XXS-Engram-Q3_K",
-            "context_length": int(DEEPSEEK_CTX),
+            "context_length": int(tuning["ctx"]),
             "runner": "llama.cpp",
         },
         "capabilities": ["completion", "tools", "thinking"],
@@ -287,6 +451,7 @@ def get_engine_status(
 ) -> dict:
     """Reconcile persisted active_engine state with live processes and return full status."""
     st = read_engine_state(default_model)
+    hw = detect_hardware_profile()
     ds_avail = is_deepseek_available()
     ds_ok = is_deepseek_healthy(timeout=1.5) if ds_avail else False
     ps_models = _probe_ollama_ps(ollama_host, ollama_port, timeout=1.5)
@@ -318,7 +483,9 @@ def get_engine_status(
         "target_engine": st.get("target_engine") or active_engine,
         "state": st.get("state") or "ready",
         "phase": st.get("phase") or (
-            "Đang chạy DeepSeek-V4.1-Flash 748B" if active_engine == "deepseek" else "Đang chạy Qwen 4 35B (100% GPU)"
+            f"Đang chạy DeepSeek-V4.1-Flash 748B ({hw['gpu_short']})"
+            if active_engine == "deepseek"
+            else f"Đang chạy Qwen 4 35B (100% {hw['gpu_short']})"
         ),
         "progress_pct": int(st.get("progress_pct") or 100),
         "model_id": DEEPSEEK_MODEL_ID if active_engine == "deepseek" else default_model,
@@ -328,6 +495,8 @@ def get_engine_status(
         "deepseek_display_name": DEEPSEEK_DISPLAY_NAME,
         "qwen_model_id": default_model,
         "vram_used_mb": vram_mb,
+        "hardware_profile": hw,
+        "deepseek_tuning": hw["deepseek_tuning"],
         "error": st.get("error") or "",
         "updated_at": st.get("updated_at") or _utc_iso(),
     }
@@ -335,13 +504,17 @@ def get_engine_status(
 
 def _run_switch_to_deepseek(ollama_host: str, ollama_port: int, qwen_model: str) -> None:
     proc = None
+    hw = detect_hardware_profile()
+    gpu_short = hw["gpu_short"]
+    tune = hw["deepseek_tuning"]
+    bin_path, lib_dirs, model_path = resolve_deepseek_paths()
     try:
         _write_engine_state(
             {
                 "engine": "ollama",
                 "target_engine": "deepseek",
                 "state": "switching",
-                "phase": "Đang gỡ Qwen 4 khỏi VRAM A100...",
+                "phase": f"Đang gỡ Qwen 4 khỏi VRAM {gpu_short}...",
                 "progress_pct": 12,
                 "error": "",
             },
@@ -358,25 +531,37 @@ def _run_switch_to_deepseek(ollama_host: str, ollama_port: int, qwen_model: str)
         _stop_deepseek_server()
         _write_engine_state(
             {
-                "phase": "Đang khởi chạy llama.cpp b13414 & nạp 208 GiB DeepSeek-V4.1-Flash...",
+                "phase": (
+                    f"Đang khởi chạy llama.cpp Turbo trên {gpu_short} "
+                    f"(-ncmoe {tune['ncmoe']}, cache {tune['moe_cache_mib']} MiB, np=1)..."
+                ),
                 "progress_pct": 25,
             },
             qwen_model,
         )
 
         env = os.environ.copy()
-        env["LD_LIBRARY_PATH"] = f"{DEEPSEEK_LIB_DIRS}:{env.get('LD_LIBRARY_PATH', '')}".strip(":")
+        env["LD_LIBRARY_PATH"] = f"{lib_dirs}:{env.get('LD_LIBRARY_PATH', '')}".strip(":")
         cmd = [
-            str(DEEPSEEK_BIN),
-            "-m", str(DEEPSEEK_MODEL_PATH),
+            str(bin_path),
+            "-m", str(model_path),
             "--jinja",
             "-ngl", "99",
-            "-ncmoe", DEEPSEEK_NCMOE,
+            "-ncmoe", str(tune["ncmoe"]),
+            "--moe-cache-mib", str(tune["moe_cache_mib"]),
+            "--moe-cache-cpu-share", str(tune["moe_cache_cpu_share"]),
             "-fa", "on",
             "-ctk", "q8_0",
             "-ctv", "q8_0",
-            "-c", DEEPSEEK_CTX,
-            "-t", DEEPSEEK_THREADS,
+            "-c", str(tune["ctx"]),
+            "-np", str(tune["np"]),
+            "-b", str(tune["batch"]),
+            "-ub", str(tune["ubatch"]),
+            "-t", str(tune["threads"]),
+            "-tb", str(tune["threads_batch"]),
+            "--cache-prompt",
+            "--cache-reuse", str(tune["cache_reuse"]),
+            "--no-reasoning-preserve",
             "--host", DEEPSEEK_HOST,
             "--port", str(DEEPSEEK_PORT),
         ]
@@ -408,7 +593,7 @@ def _run_switch_to_deepseek(ollama_host: str, ollama_port: int, qwen_model: str)
                         "engine": "deepseek",
                         "target_engine": "deepseek",
                         "state": "ready",
-                        "phase": "Đang chạy DeepSeek-V4.1-Flash 748B (Hybrid A100 + NVMe mmap)",
+                        "phase": f"Đang chạy DeepSeek-V4.1-Flash 748B Turbo ({gpu_short}, -ncmoe {tune['ncmoe']})",
                         "progress_pct": 100,
                         "model_id": DEEPSEEK_MODEL_ID,
                         "error": "",
@@ -420,7 +605,7 @@ def _run_switch_to_deepseek(ollama_host: str, ollama_port: int, qwen_model: str)
             vram = _read_vram_used_mb() or 0
             pct = min(94, 25 + int(elapsed * 68 / 170))
             phase_msg = (
-                f"Đang nạp trọng số DeepSeek-V4.1 vào A100 ({vram / 1024:.1f} GB VRAM, {int(elapsed)}s)..."
+                f"Đang nạp trọng số DeepSeek-V4.1 vào {gpu_short} ({vram / 1024:.1f} GB VRAM, {int(elapsed)}s)..."
                 if vram > 3000
                 else f"Đang ánh xạ 7 mảnh Engram vào RAM/NVMe ({int(elapsed)}s)..."
             )
@@ -533,15 +718,16 @@ def switch_engine(
         return {"ok": False, "status": 409, "error": "Đang có tiến trình chuyển đổi engine chạy nền, vui lòng chờ hoàn tất.", "engine_status": cur}
 
     if clean == "deepseek" and not cur["deepseek_available"]:
-        return {"ok": False, "status": 400, "error": "Không tìm thấy tệp trọng số DeepSeek-V4.1 hoặc llama-server trên /mnt/local-scratch.", "engine_status": cur}
+        return {"ok": False, "status": 400, "error": "Không tìm thấy tệp trọng số DeepSeek-V4.1 hoặc llama-server trên ổ đĩa.", "engine_status": cur}
 
+    gpu_short = (cur.get("hardware_profile") or {}).get("gpu_short") or "GPU"
     if clean == "deepseek" and cur["deepseek_healthy"]:
         st = _write_engine_state(
             {
                 "engine": "deepseek",
                 "target_engine": "deepseek",
                 "state": "ready",
-                "phase": "Đang chạy DeepSeek-V4.1-Flash 748B (Hybrid A100 + NVMe mmap)",
+                "phase": f"Đang chạy DeepSeek-V4.1-Flash 748B Turbo ({gpu_short})",
                 "progress_pct": 100,
                 "model_id": DEEPSEEK_MODEL_ID,
                 "error": "",
@@ -570,7 +756,7 @@ def switch_engine(
         {
             "target_engine": clean,
             "state": "switching",
-            "phase": "Đang chuẩn bị hoán đổi VRAM trên Colab A100...",
+            "phase": f"Đang chuẩn bị hoán đổi VRAM trên {gpu_short}...",
             "progress_pct": 8,
             "error": "",
         },
@@ -682,14 +868,16 @@ def stream_deepseek_chat(
 ) -> dict:
     """Stream /v1/chat/completions from llama-server and normalize text, thinking & tool calls."""
     opts = options if isinstance(options, dict) else {}
+    max_ctx_cur = int(detect_hardware_profile()["deepseek_tuning"]["ctx"])
     payload: dict = {
         "model": DEEPSEEK_MODEL_ID,
         "messages": convert_messages_to_openai(messages),
         "stream": True,
         "stream_options": {"include_usage": True},
+        "cache_prompt": True,
         "temperature": float(opts.get("temperature", 0.6) if opts.get("temperature") is not None else 0.6),
         "top_p": float(opts.get("top_p", 0.9) if opts.get("top_p") is not None else 0.9),
-        "max_tokens": min(int(opts.get("num_predict", 4096) or 4096), int(DEEPSEEK_CTX)),
+        "max_tokens": min(int(opts.get("num_predict", 4096) or 4096), max_ctx_cur),
     }
     if think_flag is not None:
         payload["chat_template_kwargs"] = {"enable_thinking": bool(think_flag)}

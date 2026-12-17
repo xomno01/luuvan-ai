@@ -392,6 +392,92 @@ BUILTIN_SKILLS: list[dict] = [
         "2. Lặp chu trình Thực thi -> Chạy kiểm chứng -> Tự sửa ngay nếu fail cho tới khi mọi tiêu chí xanh hoặc chạm giới hạn vòng.\n"
         "3. Không dừng giữa chừng để hỏi việc hiển nhiên; chỉ bàn giao khi đã chạy kiểm thử tổng thể cuối cùng.",
     ),
+    # --- Business, CEO, Marketing, Sales, Office, Finance, HR, PM, Slides (8) ---
+    _skill(
+        "ceo-strategy",
+        "Chiến lược CEO & Điều hành Doanh nghiệp",
+        "luuvan-ai/executive-suite",
+        "business",
+        "Hoạch định OKR, phân tích SWOT/Porter, P&L cấp điều hành và bản ghi nhớ ra quyết định (Executive Memo).",
+        ["ceo", "chiến lược", "okr", "swot", "ban giám đốc", "kinh doanh", "p&l", "kế hoạch năm", "executive", "kpi"],
+        "1. Luôn mở đầu bằng Executive Summary (mục tiêu, tác động tài chính, quyết định đề xuất trong 3-5 gạch đầu dòng).\n"
+        "2. Đặt giả định số liệu rõ ràng trước khi tính biên lợi nhuận, burn rate, runway hay payback CAC/LTV; dùng `run_python` kiểm chứng phép tính.\n"
+        "3. Khi người dùng cần văn bản trình ký hoặc bảng tính điều hành, xuất thẳng `.docx`/`.pdf` qua `office_create_docx`/`office_create_pdf` hoặc `.xlsx` qua `office_create_xlsx`.",
+    ),
+    _skill(
+        "marketing-growth",
+        "Marketing Tăng trưởng & Phễu Chuyển đổi",
+        "luuvan-ai/executive-suite",
+        "business",
+        "Thiết kế phễu AIDA/PAS, kịch bản TikTok/Facebook Ads, SEO content calendar và tối ưu CAC/ROAS.",
+        ["marketing", "quảng cáo", "ads", "content", "tiktok", "facebook", "seo", "usp", "funnel", "roas", "thương hiệu", "chiến dịch"],
+        "1. Xác định rõ ICP (khách hàng mục tiêu), điểm đau, USP khác biệt và hành động chuyển đổi (CTA) trước khi viết nội dung.\n"
+        "2. Với kịch bản video/ads ngắn, viết Hook 3 giây đầu + Body (PAS/AIDA) + Proof + CTA cụ thể kèm biến thể A/B.\n"
+        "3. Với kế hoạch kênh 30 ngày, xuất bảng lịch đăng & KPI ước lượng (CPL, CTR, ROAS) sạch ra Excel/Markdown.",
+    ),
+    _skill(
+        "sales-copywriter",
+        "Chốt đơn B2B/B2C & Copywriting Chuyển đổi",
+        "luuvan-ai/executive-suite",
+        "business",
+        "Viết chào giá (Proposal), email B2B, trang bán hàng (Landing copy) và kịch bản xử lý từ chối.",
+        ["sales", "bán hàng", "copywriting", "chốt đơn", "landing copy", "email bán hàng", "proposal", "chào giá", "báo giá"],
+        "1. Đánh thẳng vào lợi ích kinh tế / thời gian tiết kiệm được thay vì liệt kê tính năng khô khan.\n"
+        "2. Kèm bảng phản hồi các câu từ chối phổ biến (giá cao, chưa cần gấp, cần hỏi sếp) và phương án neo giá 3 gói.\n"
+        "3. Khi lập Proposal chính thức, tạo file Word/PDF hoàn chỉnh bằng `office_create_docx` / `office_create_pdf`.",
+    ),
+    _skill(
+        "office-admin",
+        "Hành chính Văn phòng & Soạn thảo Chuẩn mực",
+        "luuvan-ai/office-suite",
+        "office",
+        "Soạn công văn, tờ trình, biên bản họp, hợp đồng mẫu và chuẩn hóa tài liệu Word/PDF tiếng Việt.",
+        ["văn phòng", "công văn", "biên bản", "hợp đồng", "word", "docx", "pdf", "báo cáo hành chính", "tờ trình", "thông báo"],
+        "1. Sử dụng văn phong hành chính - doanh nghiệp Việt Nam chuẩn mực, đánh số mục rõ ràng (I, II, 1, 2) và có bảng phân công/mốc thời gian.\n"
+        "2. Khi người dùng yêu cầu tạo file tải về, gọi trực tiếp `office_create_docx` hoặc `office_create_pdf` (hỗ trợ Unicode tiếng Việt đầy đủ) thay vì chỉ dán text.\n"
+        "3. Nếu có tệp đầu vào `.pdf`/`.docx`, dùng `ws_read_document` đọc nguyên văn trước khi tổng hợp.",
+    ),
+    _skill(
+        "finance-excel",
+        "Tài chính Kế toán & Mô hình Excel Động",
+        "luuvan-ai/office-suite",
+        "office",
+        "Lập bảng dòng tiền, ngân sách, bảng lương, điểm hòa vốn (BEP) dùng công thức Excel động (=SUM, =IF...).",
+        ["excel", "xlsx", "tài chính", "dòng tiền", "ngân sách", "bảng lương", "hòa vốn", "bep", "doanh thu", "chi phí", "lợi nhuận"],
+        "1. TUYỆT ĐỐI không gõ cứng con số tổng cộng trong Excel — mọi ô tổng, trung bình, tỷ suất phải dùng công thức Excel bắt đầu bằng `=` (vd `=SUM(B2:B13)`).\n"
+        "2. Dùng `office_create_xlsx` với nhiều sheet tách bạch (TongQuan, DoanhThu, ChiPhi) và dùng `data_analyze_file` soi dữ liệu đầu vào trước.\n"
+        "3. Chạy `run_python` đối chiếu lại tổng cộng để bảo đảm không sai số học.",
+    ),
+    _skill(
+        "hr-people-ops",
+        "Nhân sự, Tuyển dụng & KPI Đội ngũ",
+        "luuvan-ai/executive-suite",
+        "business",
+        "Soạn JD thu hút ứng viên, bộ câu hỏi phỏng vấn theo năng lực, lộ trình Onboarding 30-60-90 và khung KPI.",
+        ["hr", "nhân sự", "tuyển dụng", "jd", "phỏng vấn", "onboarding", "kpi nhân viên", "đánh giá nhân sự", "mô tả công việc"],
+        "1. Mỗi JD cần nêu rõ sứ mệnh vị trí, 5-7 đầu việc đo lường được, tiêu chí bắt buộc vs điểm cộng và lộ trình phát triển.\n"
+        "2. Kèm bảng rubric chấm điểm phỏng vấn (thang 1-5) theo tình huống thực tế (STAR) thay vì câu hỏi lý thuyết chung chung.",
+    ),
+    _skill(
+        "product-manager",
+        "Quản trị Sản phẩm (PRD, Roadmap & RICE)",
+        "luuvan-ai/executive-suite",
+        "business",
+        "Viết tài liệu đặc tả sản phẩm PRD, User Story + Acceptance Criteria và ma trận ưu tiên RICE.",
+        ["prd", "product", "roadmap", "user story", "rice", "tính năng sản phẩm", "sản phẩm", "backlog", "mvp"],
+        "1. Mỗi PRD gồm: Bài toán người dùng, Mục tiêu đo lường (North Star / Guardrails), Phạm vi In/Out rõ ràng, Luồng người dùng và Tiêu chí nghiệm thu Given/When/Then.\n"
+        "2. Dùng bảng chấm điểm RICE (Reach x Impact x Confidence / Effort) để lý giải thứ tự ưu tiên.",
+    ),
+    _skill(
+        "presentation-designer",
+        "Thiết kế Slide & Pitch Deck 16:9",
+        "luuvan-ai/office-suite",
+        "office",
+        "Dựng bộ slide thuyết trình tương tác Canvas 16:9 (và PowerPoint .pptx), súc tích số liệu nổi bật.",
+        ["slide", "slides", "thuyết trình", "pitch deck", "powerpoint", "pptx", "deck", "gọi vốn"],
+        "1. Mỗi slide CHỈ giữ 1 thông điệp chính, 3-5 gạch đầu dòng ngắn gọn và tối đa 1 con số/chỉ số nổi bật (`stat`).\n"
+        "2. Gọi `office_create_slides` tạo trực tiếp deck `.html` 16:9 xem được ngay trên Studio Canvas (hoặc kèm `also_pptx=True` xuất `.pptx` khi người dùng cần).",
+    ),
 ]
 
 BUILTIN_BY_SLUG: dict[str, dict] = {s["slug"]: s for s in BUILTIN_SKILLS}
@@ -551,6 +637,70 @@ SLASH_COMMANDS: list[dict] = [
         "think_override": None,
         "max_rounds": None,
     },
+    {
+        "command": "/ceo",
+        "title": "Cố vấn Điều hành & Chiến lược CEO",
+        "description": "Kích hoạt bộ kỹ năng chiến lược CEO, P&L, OKR và xuất báo cáo Word/Excel.",
+        "skills": ["ceo-strategy", "finance-excel", "product-manager"],
+        "auto_tools": ["office_suite", "run_python", "web_search", "cowork_dot"],
+        "think_override": True,
+        "max_rounds": None,
+    },
+    {
+        "command": "/marketing",
+        "title": "Chiến lược Marketing & Tăng trưởng",
+        "description": "Xây chiến dịch đa kênh, phễu chuyển đổi, nội dung Ads và đo lường ROAS.",
+        "skills": ["marketing-growth", "sales-copywriter"],
+        "auto_tools": ["web_search", "office_suite", "cowork_dot"],
+        "think_override": None,
+        "max_rounds": None,
+    },
+    {
+        "command": "/copy",
+        "title": "Copywriting Chốt đơn & Proposal",
+        "description": "Viết thư chào giá, trang bán hàng, email B2B và xuất đề xuất Word/PDF.",
+        "skills": ["sales-copywriter", "marketing-growth"],
+        "auto_tools": ["office_suite", "cowork_dot"],
+        "think_override": None,
+        "max_rounds": None,
+    },
+    {
+        "command": "/office",
+        "title": "Trợ lý Văn phòng & Xuất DOCX/PDF",
+        "description": "Soạn công văn, biên bản, báo cáo hành chính và xuất tệp Word/PDF tải ngay.",
+        "skills": ["office-admin", "technical-writer"],
+        "auto_tools": ["office_suite", "ide_workspace", "cowork_dot"],
+        "think_override": None,
+        "max_rounds": None,
+    },
+    {
+        "command": "/excel",
+        "title": "Mô hình Tài chính & Excel Động",
+        "description": "Lập bảng tính Excel đa sheet với công thức =SUM/=IF và phân tích CSV/XLSX.",
+        "skills": ["finance-excel", "data-analyst"],
+        "auto_tools": ["office_suite", "run_python", "cowork_dot"],
+        "think_override": True,
+        "max_rounds": None,
+    },
+    {
+        "command": "/slides",
+        "title": "Thiết kế Pitch Deck & Slide 16:9",
+        "description": "Tạo bộ slide trình chiếu tương tác 16:9 xem ngay trên Canvas và xuất PowerPoint.",
+        "skills": ["presentation-designer", "ceo-strategy"],
+        "auto_tools": ["office_suite", "ide_workspace", "cowork_dot"],
+        "think_override": None,
+        "max_rounds": None,
+    },
+    {
+        "command": "/swarm",
+        "title": "Đa Agent Hợp tác (3 Chuyên gia)",
+        "description": "Kích hoạt hội đồng 3 Agent phối hợp song song, phản biện chéo và tổng hợp chuẩn xác.",
+        "skills": ["brainstorm-plan", "verification-before-completion"],
+        "auto_tools": ["ide_workspace", "office_suite", "web_search", "run_python", "cowork_dot"],
+        "think_override": True,
+        "max_rounds": 12,
+        "agent_mode_override": "multi_3",
+    },
 ]
 
 _SLASH_BY_CMD: dict[str, dict] = {item["command"]: item for item in SLASH_COMMANDS}
@@ -605,7 +755,7 @@ def _load_custom_skills_locked() -> list[dict]:
 
 
 def list_skills() -> list[dict]:
-    """Return all built-in (28) and custom skills enriched with persisted mode."""
+    """Return all built-in (36) and custom skills enriched with persisted mode."""
     with _STORE_LOCK:
         modes = _load_modes_locked()
         customs = _load_custom_skills_locked()
@@ -676,6 +826,7 @@ def parse_slash_command(user_text: str) -> dict:
         "auto_tools": list(meta["auto_tools"]),
         "think_override": meta["think_override"],
         "max_rounds": meta["max_rounds"],
+        "agent_mode_override": meta.get("agent_mode_override"),
     }
     return {"command": meta["command"], "clean_text": rest, "meta": meta_copy}
 

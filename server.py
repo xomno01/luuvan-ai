@@ -28,6 +28,7 @@ import dot_engine
 import engine_manager
 import harness_engine
 import ide_engine
+import multi_agent_engine
 import skills_engine
 import studio_routes
 import tools_engine
@@ -787,11 +788,19 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         raise _UpstreamError(502, "Failed to reach Ollama")
 
     def _write_sse(self, obj: dict) -> None:
+        lock = getattr(self, "_sse_lock", None)
         line = f"data: {json.dumps(obj, ensure_ascii=False)}\n\n".encode("utf-8")
-        self.wfile.write(line)
-        self.wfile.flush()
+        if lock is not None:
+            with lock:
+                self.wfile.write(line)
+                self.wfile.flush()
+        else:
+            self.wfile.write(line)
+            self.wfile.flush()
 
     def _begin_sse(self) -> None:
+        if not hasattr(self, "_sse_lock"):
+            self._sse_lock = threading.Lock()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
@@ -870,6 +879,11 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         if res.get("ok") and fn_name in (
             "ide_write_file",
             "ide_edit_file",
+            "ide_multi_edit",
+            "office_create_docx",
+            "office_create_xlsx",
+            "office_create_pdf",
+            "office_create_slides",
             "ws_rename",
             "ws_compress",
             "ws_extract",
@@ -1147,6 +1161,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": str(exc)})
             return
         autonomy_mode = "safe" if body.get("autonomy_mode") == "safe" else "auto"
+        agent_mode = multi_agent_engine.normalize_agent_mode(body.get("agent_mode"))
 
         last_user_idx = next(
             (i for i in range(len(messages) - 1, -1, -1) if messages[i].get("role") == "user"),
@@ -1157,6 +1172,8 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         slash_cmd = parsed_slash.get("command")
         slash_meta = parsed_slash.get("meta")
         clean_user_text = str(parsed_slash.get("clean_text") or "")
+        if isinstance(slash_meta, dict) and slash_meta.get("agent_mode_override"):
+            agent_mode = multi_agent_engine.normalize_agent_mode(slash_meta["agent_mode_override"])
         is_compact_cmd = slash_cmd == "/compact"
         is_clear_cmd = slash_cmd == "/clear"
         is_harness_cmd = slash_cmd == "/harness"
@@ -1199,7 +1216,13 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         raw_tools_in = body.get("tools_enabled") if isinstance(body.get("tools_enabled"), list) else []
         slash_auto_tools = (slash_meta.get("auto_tools") or []) if isinstance(slash_meta, dict) else []
         tools_enabled = normalize_tools_enabled(list(raw_tools_in) + list(slash_auto_tools))
-        ollama_tools = get_tools_for_ollama(tools_enabled)
+        is_ds_req = engine_manager.is_deepseek_model(model)
+        ollama_tools = tools_engine.get_tools_for_request(
+            tools_enabled,
+            user_text=(clean_user_text or last_user_text),
+            is_deepseek=is_ds_req,
+            slash_cmd=slash_cmd,
+        )
         enabled_tool_set = set(tools_enabled)
 
         max_rounds = MAX_TOOL_ROUNDS
@@ -1399,20 +1422,54 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                 _emit_preamble(tools_unsupported)
 
         try:
-            rollout = self._run_agent_rollout(
-                model=model,
-                base_messages=working_messages,
-                options=options,
-                think_flag=think_flag,
-                max_rounds=max_rounds,
-                ollama_tools=ollama_tools,
-                enabled_tool_set=enabled_tool_set,
-                autonomy_mode=autonomy_mode,
-                workspace_id=workspace_id,
-                session_id=session_id,
-                stream_to_client=True,
-                preamble_fn=_preamble_once,
-            )
+            if agent_mode in ("multi_2", "multi_3"):
+                _preamble_once(False)
+
+                def _rollout_for_agent(
+                    extra_patch: str,
+                    max_rounds: int = 6,
+                    stream_to_client: bool = False,
+                    allow_tools: bool = True,
+                ) -> dict:
+                    return self._run_agent_rollout(
+                        model=model,
+                        base_messages=working_messages,
+                        options=options,
+                        think_flag=think_flag,
+                        max_rounds=max_rounds,
+                        ollama_tools=(ollama_tools if allow_tools else []),
+                        enabled_tool_set=(enabled_tool_set if allow_tools else set()),
+                        autonomy_mode=autonomy_mode,
+                        workspace_id=workspace_id,
+                        session_id=session_id,
+                        stream_to_client=stream_to_client,
+                        extra_system_patch=extra_patch,
+                        preamble_fn=None,
+                    )
+
+                rollout = multi_agent_engine.run_multi_agent_workflow(
+                    mode=agent_mode,
+                    user_prompt=clean_user_text or last_user_text,
+                    domain=task_domain,
+                    run_specialist_fn=_rollout_for_agent,
+                    emit_sse=self._write_sse,
+                    can_parallel=(not is_ds_req),
+                )
+            else:
+                rollout = self._run_agent_rollout(
+                    model=model,
+                    base_messages=working_messages,
+                    options=options,
+                    think_flag=think_flag,
+                    max_rounds=max_rounds,
+                    ollama_tools=ollama_tools,
+                    enabled_tool_set=enabled_tool_set,
+                    autonomy_mode=autonomy_mode,
+                    workspace_id=workspace_id,
+                    session_id=session_id,
+                    stream_to_client=True,
+                    preamble_fn=_preamble_once,
+                )
             if not headers_sent:
                 _preamble_once(False)
             final_chunk = dict(rollout.get("last_done_chunk") or {})

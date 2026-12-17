@@ -31,17 +31,26 @@
     { command: "/research", title: "Nghiên cứu Sâu Đa nguồn", description: "Tìm kiếm web đa truy vấn, đọc trang gốc và tổng hợp báo cáo có trích dẫn." },
     { command: "/browser", title: "Tự động hóa Trình duyệt", description: "Điều khiển Chromium Set-of-Mark [index], đa tab, trích xuất dữ liệu và xuất PDF." },
     { command: "/doc", title: "Xử lý & Soạn Tài liệu", description: "Đọc PDF/DOCX/XLSX/CSV, phân tích số liệu và biên tập tài liệu kỹ thuật." },
+    { command: "/ceo", title: "Cố vấn Điều hành & Chiến lược CEO", description: "Hoạch định OKR, P&L, báo cáo cấp điều hành và xuất Word/Excel." },
+    { command: "/marketing", title: "Chiến lược Marketing & Tăng trưởng", description: "Phễu chuyển đổi, nội dung Ads/TikTok/SEO và KPI chiến dịch." },
+    { command: "/copy", title: "Copywriting Chốt đơn & Proposal", description: "Thư chào giá, Landing copy, email B2B và xuất đề xuất Word/PDF." },
+    { command: "/office", title: "Trợ lý Văn phòng & Xuất DOCX/PDF", description: "Soạn công văn, biên bản, báo cáo và xuất tệp Word/PDF tải ngay." },
+    { command: "/excel", title: "Mô hình Tài chính & Excel Động", description: "Bảng tính Excel đa sheet với công thức =SUM/=IF và phân tích bảng." },
+    { command: "/slides", title: "Thiết kế Pitch Deck & Slide 16:9", description: "Tạo bộ slide trình chiếu tương tác 16:9 xem ngay trên Studio Canvas." },
+    { command: "/swarm", title: "Đa Agent Hợp tác (3 Chuyên gia)", description: "Kích hoạt 3 Agent phối hợp song song, phản biện chéo và tổng hợp." },
     { command: "/compact", title: "Nén Ngữ cảnh Không Mất Dữ liệu", description: "Tóm tắt các lượt hội thoại giữa, bảo toàn mục tiêu gốc và dữ kiện đã ghim." },
     { command: "/remember", title: "Ghim Ràng buộc vào Phiên", description: "Ghim quy tắc, quyết định hoặc sở thích vào bộ nhớ phiên hiện tại." },
     { command: "/skills", title: "Kho Kỹ năng & Bộ nhớ Phiên", description: "Mở bảng quản lý kỹ năng, nhập SKILL.md từ GitHub và xem bộ nhớ phiên." },
     { command: "/clear", title: "Tạo Cuộc Trò chuyện Mới", description: "Làm mới khung chat và khởi tạo phiên hội thoại sạch." },
   ];
 
-  const SKILL_CAT_ORDER = ["gemini", "superpowers", "ecc", "agentic", "custom"];
+  const SKILL_CAT_ORDER = ["gemini", "superpowers", "ecc", "business", "office", "agentic", "custom"];
   const SKILL_CAT_LABELS = {
     gemini: "Gemini Built-in",
     superpowers: "Obra Superpowers",
     ecc: "Everything Claude Code (ECC)",
+    business: "Điều hành CEO & Marketing",
+    office: "Văn phòng, Excel & Slide",
     agentic: "Agentic & Coding",
     custom: "Custom (GitHub)",
   };
@@ -57,6 +66,7 @@
     think: true,
     python: true,
     ide: true,
+    office: true,
     browser: false,
     cowork: true,
     temperature: 0.7,
@@ -195,6 +205,7 @@
     btnToolThink: document.getElementById("btnToolThink"),
     btnToolPython: document.getElementById("btnToolPython"),
     btnToolIde: document.getElementById("btnToolIde"),
+    btnToolOffice: document.getElementById("btnToolOffice"),
     btnToolBrowser: document.getElementById("btnToolBrowser"),
     btnToolCowork: document.getElementById("btnToolCowork"),
     imageInput: document.getElementById("imageInput"),
@@ -283,6 +294,7 @@
 
   function shortGpuChip(gpuLabel) {
     const raw = String(gpuLabel || "GPU riêng");
+    if (/RTX PRO 6000/i.test(raw)) return "Host local / G4 96 GB";
     if (/A100/i.test(raw)) return "Host local / A100 80 GB";
     if (/H100/i.test(raw)) return "Host local / H100";
     if (/L4/i.test(raw)) return "Host local / NVIDIA L4";
@@ -321,6 +333,7 @@
     setChip(els.btnToolThink, state.prefs.think);
     setChip(els.btnToolPython, state.prefs.python);
     setChip(els.btnToolIde, state.prefs.ide);
+    setChip(els.btnToolOffice, state.prefs.office !== false);
     setChip(els.btnToolBrowser, state.prefs.browser);
     setChip(els.btnToolCowork, state.prefs.cowork);
 
@@ -330,6 +343,7 @@
         state.prefs.think,
         state.prefs.python,
         state.prefs.ide,
+        state.prefs.office !== false,
         state.prefs.browser,
         state.prefs.cowork,
       ].filter(Boolean).length;
@@ -375,6 +389,9 @@
     }
     if (state.prefs.ide) {
       list.push("ide_workspace");
+    }
+    if (state.prefs.office !== false) {
+      list.push("office_suite");
     }
     if (state.prefs.browser) {
       list.push("browser_auto");
@@ -849,7 +866,7 @@
   }
 
   function updateSkillsCountBadges() {
-    const count = state.skills.length || 28;
+    const count = state.skills.length || 36;
     if (els.skillsCountBadge) els.skillsCountBadge.textContent = String(count);
     if (els.heroSkillsSummary) els.heroSkillsSummary.textContent = `${count} Skills`;
   }
@@ -869,7 +886,7 @@
     if (els.skillsDrawerTotal) {
       els.skillsDrawerTotal.textContent = q
         ? `${filtered.length}/${total} kỹ năng`
-        : `${total || 28} kỹ năng`;
+        : `${total || 36} kỹ năng`;
     }
 
     if (!total) {
@@ -1351,6 +1368,7 @@
         const isLast = idx === messages.length - 1;
         const isStreaming = Boolean(msg.streaming);
         const matchedHtml = HARNESS() ? HARNESS().renderMatchedLessonsHtml(msg.harnessMatched || []) : "";
+        const agentTeamHtml = HARNESS() && HARNESS().renderAgentTeamHtml ? HARNESS().renderAgentTeamHtml(msg.agentTeam) : "";
         const phasesHtml = HARNESS() ? HARNESS().renderHarnessPhasesHtml(msg.harnessPhases || []) : "";
         const hookBadgesHtml = HARNESS() ? HARNESS().renderHookBadgesHtml(msg.tools) : "";
         const savedLessonHtml = HARNESS() ? HARNESS().renderHarnessLessonHtml(msg.harnessLesson) : "";
@@ -1425,7 +1443,7 @@
               `</span>` +
               `<span>Lưu Vân AI</span>` +
             `</div>` +
-            `${skillsHtml}${matchedHtml}${phasesHtml}${toolsHtml}${hookBadgesHtml}${citationsHtml}${pythonHtml}${thoughtHtml}${proseHtml}${savedLessonHtml}${filesHtml}${actionsHtml}` +
+            `${skillsHtml}${matchedHtml}${agentTeamHtml}${phasesHtml}${toolsHtml}${hookBadgesHtml}${citationsHtml}${pythonHtml}${thoughtHtml}${proseHtml}${savedLessonHtml}${filesHtml}${actionsHtml}` +
           `</div>` +
         `</div>`;
       })
@@ -1803,6 +1821,7 @@
       think: opts.think,
       workspace_id: IDE() ? IDE().getWorkspaceId() : "default",
       autonomy_mode: DOT() ? DOT().getAutonomyMode() : "auto",
+      agent_mode: HARNESS() && HARNESS().getAgentMode ? HARNESS().getAgentMode() : "single",
       tools_enabled: getEnabledToolsArray(),
       options: {
         temperature: opts.temperature,
@@ -2027,6 +2046,52 @@
               assistantMsg.harnessLesson = chunk.lesson || null;
               if (HARNESS()) HARNESS().refreshHarnessState();
               toast("Harness² vừa rút & lưu bài học mới", "ok");
+              scheduleRender();
+              continue;
+            }
+
+            if (chunk.type === "agent_team_start") {
+              assistantMsg.agentTeam = {
+                mode: chunk.mode || "multi_2",
+                domain: chunk.domain || "general",
+                parallel: Boolean(chunk.parallel),
+                agents: Array.isArray(chunk.agents) ? chunk.agents : [],
+                synthTitle: "",
+              };
+              if (MOTION) MOTION.setAuroraMode("tool");
+              scheduleRender();
+              continue;
+            }
+
+            if (chunk.type === "agent_update") {
+              if (!assistantMsg.agentTeam) {
+                assistantMsg.agentTeam = { mode: "multi_2", agents: [], synthTitle: "" };
+              }
+              const list = assistantMsg.agentTeam.agents || [];
+              const existing = list.find((a) => a.id === chunk.agent_id);
+              if (existing) {
+                existing.status = chunk.status || existing.status;
+                if (chunk.summary) existing.summary = chunk.summary;
+                if (typeof chunk.duration_ms === "number") existing.duration_ms = chunk.duration_ms;
+                if (chunk.role) existing.role = chunk.role;
+              } else {
+                list.push({
+                  id: chunk.agent_id || "",
+                  role: chunk.role || chunk.agent_id || "Agent",
+                  status: chunk.status || "running",
+                  summary: chunk.summary || "",
+                  duration_ms: chunk.duration_ms || 0,
+                });
+              }
+              scheduleRender();
+              continue;
+            }
+
+            if (chunk.type === "agent_synthesis_start") {
+              if (assistantMsg.agentTeam) {
+                assistantMsg.agentTeam.synthTitle = chunk.title || "Tổng hợp kết quả đa Agent";
+              }
+              if (MOTION) MOTION.setAuroraMode("streaming");
               scheduleRender();
               continue;
             }
@@ -2644,6 +2709,11 @@
     });
     els.btnToolIde?.addEventListener("click", () => {
       state.prefs.ide = !state.prefs.ide;
+      syncToolControlsUi();
+      savePrefs();
+    });
+    els.btnToolOffice?.addEventListener("click", () => {
+      state.prefs.office = !(state.prefs.office !== false);
       syncToolControlsUi();
       savePrefs();
     });

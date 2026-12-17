@@ -1,14 +1,19 @@
-# Lưu Vân AI (v6.0)
+# Lưu Vân AI (v7.0)
 
-Bàn làm việc AI tự host trên GPU riêng (hỗ trợ Google Colab NVIDIA A100 80 GB + Cloudflare Pages Edge Proxy), tích hợp IDE CodeMirror, Canvas Sandbox, Trình duyệt tự động Playwright, Lập lịch Dot 24/7, hoán đổi VRAM trực tiếp **Qwen 4 35B ↔ DeepSeek-V4.1-Flash 748B** và lõi tự tối ưu **Google Harness²**.
+Bàn làm việc AI toàn năng tự host trên GPU riêng (tối ưu cho **Google Colab G4 RTX PRO 6000 96 GB** & **A100 80 GB** + Cloudflare Pages Edge Proxy),
+tích hợp IDE đa tệp (`ide_multi_edit`, `ws_git`, `ws_find_files`), bộ **Văn phòng & Doanh nghiệp** (`office_create_docx`, `office_create_xlsx` công thức thật,
+`office_create_pdf` Unicode, `office_create_slides` 16:9, `data_analyze_file`), **36 kỹ năng đa vai trò** (Dev, CEO, Marketing, Copywriting, Excel, HR, PM),
+**chế độ cộng tác 1 / 2 / 3 Agent** (`/swarm`), hoán đổi VRAM trực tiếp **Qwen 4 35B ↔ DeepSeek-V4.1-Flash 748B Turbo**, Trình duyệt Playwright, Lập lịch Dot 24/7 và lõi **Google Harness²**.
 
-## Kiến trúc chính
-- **Frontend & Edge Proxy (`public/`, `edge/`, `functions/`):** Giao diện web Responsive (Desktop 1280+ & Mobile 375), hiệu ứng 3D LiDAR tương tác chuột, Studio IDE/Canvas/Browser/Dot, và Pages Functions proxy giữ nguyên SSE stream không đệm tới backend GPU thông qua KV binding `LUUVAN_CONFIG`.
-- **Engine Manager (`engine_manager.py`, `colab_watchdog.py`):** Điều phối hoán đổi an toàn VRAM giữa Ollama (`Qwen 4 35B UD-Q8_K_XL`, 100% GPU) và `llama-server` (`DeepSeek-V4.1-Flash` Hybrid A100 + NVMe mmap) với file khóa `active_engine.json` để watchdog không nạp đè model khi chuyển đổi.
-- **Google Harness² Core (`harness_engine.py`, `public/harness_ui.js`):**
-  - `PostToolUse` hooks: kiểm tra cú pháp tức thì `.py`/`.json`/`.js`/`.mjs`/`.html`, ngắt vòng lặp lỗi lặp lại, và rút gọn đầu/cuối log vượt ngưỡng bảo toàn ngữ cảnh 64K.
-  - Per-domain Experience Library (`harness_library.json`): lọc bài học sáo rỗng, nạp kinh nghiệm theo lĩnh vực và trích xuất bài học mới qua `/reflect`.
-  - Lệnh `/harness <tác vụ>`: quy trình `Propose–Probe–Compose`, chấm chọn ẩn danh đối xứng `POOL_MIXED_SELECT` (`Alpha/Beta`) và lưu bài học có bằng chứng thực thi.
+## Nâng cấp nổi bật ở v7.0
+- **Tối ưu DeepSeek-V4.1-Flash Turbo & G4 Auto-Tuner (`engine_manager.py`, `tools_engine.py`, `colab_bootstrap_g4.py`):**
+  - Tự động phát hiện GPU (`nvidia-smi`), tối ưu tham số cho `G4 96 GB` (`-ncmoe 10 --moe-cache-mib 6144 -c 24576 -np 1 -ub 1024 --cache-reuse 256 --no-reasoning-preserve`) và `A100 80 GB` (`-ncmoe 17 --moe-cache-mib 4096 -c 16384 -np 1`).
+  - Rút gọn động schema công cụ (`_compact_schema` giảm >50% kích thước JSON cho DeepSeek) và cố định tiền tố System Prompt theo khung giờ để tái sử dụng KV-cache tối đa.
+- **Bộ công cụ Văn phòng & Lập trình viên toàn diện (`office_engine.py`, `ide_engine.py`, `skills_engine.py`):**
+  - Xuất `.docx`, `.xlsx` (hỗ trợ công thức sống `=SUM`, `=AVERAGE`), `.pdf` tiếng Việt có dấu (ReportLab TTF / Playwright fallback), bài thuyết trình Canvas 16:9 (`.html` + `.pptx`) và phân tích bảng `.csv`/`.xlsx`/`.json`.
+  - Bổ sung `ide_multi_edit` nguyên tử nhiều vùng, `ws_find_files`, `ws_git` offline an toàn và 7 slash command mới (`/ceo`, `/marketing`, `/copy`, `/office`, `/excel`, `/slides`, `/swarm`).
+- **Chế độ Multi-Agent 1 / 2 / 3 chuyên gia (`multi_agent_engine.py`, `public/harness_ui.js`):**
+  - Chọn trực tiếp trên thanh công cụ: `1 Agent` (nhanh nhất), `2 Agents` (Thực thi → Phản biện → Tổng hợp), hoặc `3 Agents` (Hội đồng 3 chuyên gia theo lĩnh vực + Tổng hợp trưởng qua SSE trực tiếp).
 - **API chuẩn OpenAI (`/v1/models`, `/v1/chat/completions`):** Cho phép kết nối từ client/IDE bên ngoài bằng `LUUVAN_API_KEY`.
 
 ## Thiết lập nhanh (Bản sạch / Open Source)
@@ -30,8 +35,7 @@ Bàn làm việc AI tự host trên GPU riêng (hỗ trợ Google Colab NVIDIA A
    python build_pages.py
    npx wrangler pages deploy dist --project-name luuvan-ai
    ```
-5. Trên máy chủ GPU (Ubuntu / Colab A100):
+5. Trên máy chủ GPU (Ubuntu / Colab G4 / A100):
    ```bash
-   bash colab_deploy_deps.sh
-   python3 colab_start_luuvan.py
+   python3 colab_bootstrap_g4.py --start
    ```

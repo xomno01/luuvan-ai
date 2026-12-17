@@ -33,6 +33,25 @@ URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 USER_AGENT = "LuuVanAI-Colab-Agent/1.0"
 
 
+def detect_gpu_label() -> str:
+    env_lbl = (os.environ.get("LUUVAN_GPU_LABEL") or "").strip()
+    if env_lbl:
+        return env_lbl
+    try:
+        r = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            stdin=subprocess.DEVNULL,
+        )
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip().splitlines()[0].strip()
+    except Exception:
+        pass
+    return "NVIDIA GPU"
+
+
 def load_secret_env(path: Path) -> dict[str, str]:
     """Read key=value entries from luuvan_secret.env."""
     data: dict[str, str] = {}
@@ -223,7 +242,7 @@ def main() -> None:
             "--ollama-port",
             "11434",
             "--gpu-label",
-            "NVIDIA A100-SXM4-80GB",
+            detect_gpu_label(),
         ],
         cwd="/content/luuvan-ai",
         env=srv_env,
