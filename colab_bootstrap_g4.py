@@ -17,6 +17,7 @@ DEEPSEEK_PREFIX = "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K"
 DEEPSEEK_PATTERN = f"{DEEPSEEK_PREFIX}-*-of-00007.gguf"
 QWEN_MODEL_FULL = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
 QWEN_MODEL_G4 = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q4_K_XL"
+QWEN_MODEL_L4 = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q2_K_XL"
 LLAMA_TAG = "b13414"
 ENV_FILE = Path("/content/luuvan_secret.env")
 
@@ -35,22 +36,71 @@ def _pick_storage_base() -> Path:
     return Path("/content")
 
 
-def _resolve_qwen_profile() -> tuple[str, str]:
-    """Select Qwen 4 quant + Ollama models dir (use /dev/shm on G4 235GB disk so 208GB DeepSeek fits)."""
+def _detect_gpu_vram_mb() -> tuple[str, int]:
+    """Query active GPU name and total VRAM (MiB) via nvidia-smi."""
+    try:
+        r = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            stdin=subprocess.DEVNULL,
+        )
+        if r.returncode == 0 and r.stdout.strip():
+            parts = [p.strip() for p in r.stdout.strip().splitlines()[0].split(",")]
+            name = parts[0] if parts else "NVIDIA GPU"
+            vram_mb = int(round(float(parts[1]))) if len(parts) >= 2 else 0
+            return name, vram_mb
+    except Exception:
+        pass
+    return "Unknown GPU", 0
+
+
+def _resolve_qwen_profile(vram_mb: int = 0) -> tuple[str, str, str, str, bool]:
+    """Select Qwen 4 quant, Ollama models dir, ctx/parallel tuning & DeepSeek capability per GPU tier."""
     env_model = (os.environ.get("LUUVAN_QWEN_MODEL") or "").strip()
     env_dir = (os.environ.get("OLLAMA_MODELS") or "").strip()
+
+    if 0 < vram_mb < 36000:
+        # L4 / T4 16-24 GB tier: Qwen 4 compact Q2_K_XL only (fits VRAM + minimal MoE spill)
+        return (
+            env_model or QWEN_MODEL_L4,
+            env_dir or "/root/.ollama/models",
+            "16384",
+            "2",
+            False,
+        )
+    if 36000 <= vram_mb < 76000:
+        # A100 40 GB / 48 GB tier: Qwen 4 Q4_K_XL only
+        return (
+            env_model or QWEN_MODEL_G4,
+            env_dir or "/root/.ollama/models",
+            "32768",
+            "2",
+            False,
+        )
+
+    # High-VRAM >= 76 GB tier (G4 96 GB, H100 80 GB, A100 80 GB): supports DeepSeek-V4.1 + Qwen 4
     if env_model and env_dir:
-        return env_model, env_dir
+        return env_model, env_dir, "65536", "4", True
 
     root_free_gib = shutil.disk_usage("/").free / (1024**3)
-    has_nvme = Path("/mnt/local-scratch").is_dir()
+    nvme_free_gib = (shutil.disk_usage("/mnt/local-scratch").free / (1024**3)) if Path("/mnt/local-scratch").is_dir() else 0.0
     shm_free_gib = (shutil.disk_usage("/dev/shm").free / (1024**3)) if Path("/dev/shm").is_dir() else 0.0
-    if not has_nvme and root_free_gib < 260 and shm_free_gib >= 48:
-        return env_model or QWEN_MODEL_G4, env_dir or "/dev/shm/ollama_models"
-    return env_model or QWEN_MODEL_FULL, env_dir or "/root/.ollama/models"
+    if nvme_free_gib >= 230:
+        return env_model or QWEN_MODEL_FULL, env_dir or "/root/.ollama/models", "65536", "4", True
+    if root_free_gib < 260 and shm_free_gib >= 48:
+        return env_model or QWEN_MODEL_G4, env_dir or "/dev/shm/ollama_models", "65536", "4", True
+    return env_model or QWEN_MODEL_G4, env_dir or "/root/.ollama/models", "65536", "4", True
 
 
-def _sync_runtime_env_file(qwen_model: str, ollama_models_dir: str) -> None:
+def _sync_runtime_env_file(
+    qwen_model: str,
+    ollama_models_dir: str,
+    ollama_ctx: str,
+    ollama_parallel: str,
+    default_engine: str,
+) -> None:
     if not ENV_FILE.is_file():
         return
     pairs: dict[str, str] = {}
@@ -62,11 +112,19 @@ def _sync_runtime_env_file(qwen_model: str, ollama_models_dir: str) -> None:
         pairs[k.strip()] = v.strip()
     pairs["LUUVAN_QWEN_MODEL"] = qwen_model
     pairs["OLLAMA_MODELS"] = ollama_models_dir
+    pairs["OLLAMA_CONTEXT_LENGTH"] = ollama_ctx
+    pairs["OLLAMA_NUM_PARALLEL"] = ollama_parallel
+    pairs["LUUVAN_DEFAULT_ENGINE"] = default_engine
     ENV_FILE.write_text("\n".join(f"{k}={v}" for k, v in pairs.items() if v) + "\n", encoding="utf-8")
     os.chmod(ENV_FILE, 0o600)
 
 
-def ensure_ollama_and_deps(qwen_model: str, ollama_models_dir: str) -> None:
+def ensure_ollama_and_deps(
+    qwen_model: str,
+    ollama_models_dir: str,
+    ollama_ctx: str = "65536",
+    ollama_parallel: str = "4",
+) -> None:
     Path(ollama_models_dir).mkdir(parents=True, exist_ok=True)
     if not Path("/usr/local/bin/ollama").is_file():
         if not shutil.which("zstd") and shutil.which("apt-get"):
@@ -85,6 +143,8 @@ def ensure_ollama_and_deps(qwen_model: str, ollama_models_dir: str) -> None:
     env = os.environ.copy()
     env["OLLAMA_MODELS"] = ollama_models_dir
     env["LUUVAN_QWEN_MODEL"] = qwen_model
+    env["OLLAMA_CONTEXT_LENGTH"] = ollama_ctx
+    env["OLLAMA_NUM_PARALLEL"] = ollama_parallel
     if deploy_sh.is_file():
         _run(["bash", str(deploy_sh)], env=env)
 
@@ -260,16 +320,40 @@ def main() -> int:
     args = parser.parse_args()
 
     base = _pick_storage_base()
-    qwen_model, ollama_models_dir = _resolve_qwen_profile()
+    gpu_name, vram_mb = _detect_gpu_vram_mb()
+    qwen_model, ollama_models_dir, ollama_ctx, ollama_parallel, can_run_ds = _resolve_qwen_profile(vram_mb)
     free_gb = shutil.disk_usage(base).free / (1024**3)
-    print(f"STORAGE_BASE={base} (free={free_gb:.1f} GiB), QWEN={qwen_model}, OLLAMA_MODELS={ollama_models_dir}", flush=True)
+    existing_ds_gb = sum(
+        p.stat().st_size for p in (base / "deepseek-v41").glob(DEEPSEEK_PATTERN) if p.is_file()
+    ) / (1024**3) if (base / "deepseek-v41").is_dir() else 0.0
+    reserved_qwen_gb = (
+        36.0
+        if (not ollama_models_dir.startswith("/dev/shm") and str(base) != "/mnt/local-scratch")
+        else 0.0
+    )
+    disk_ok_for_ds = (free_gb + existing_ds_gb - reserved_qwen_gb) >= 209.0
+    use_deepseek = can_run_ds and (not args.skip_deepseek) and disk_ok_for_ds
+    default_engine = "deepseek" if use_deepseek else "ollama"
+    if can_run_ds and (not args.skip_deepseek) and (not disk_ok_for_ds):
+        print(
+            f"DEEPSEEK_SKIPPED_INSUFFICIENT_DISK: base={base} avail={free_gb:.1f} GiB + existing={existing_ds_gb:.1f} GiB < 209 GiB; using Qwen 4 only.",
+            flush=True,
+        )
+    print(
+        f"GPU={gpu_name} ({vram_mb} MiB), STORAGE_BASE={base} (free={free_gb:.1f} GiB), "
+        f"QWEN={qwen_model}, CTX={ollama_ctx}, PAR={ollama_parallel}, ENGINE={default_engine}",
+        flush=True,
+    )
 
-    _sync_runtime_env_file(qwen_model, ollama_models_dir)
+    _sync_runtime_env_file(qwen_model, ollama_models_dir, ollama_ctx, ollama_parallel, default_engine)
     os.environ["LUUVAN_QWEN_MODEL"] = qwen_model
     os.environ["OLLAMA_MODELS"] = ollama_models_dir
+    os.environ["OLLAMA_CONTEXT_LENGTH"] = ollama_ctx
+    os.environ["OLLAMA_NUM_PARALLEL"] = ollama_parallel
+    os.environ["LUUVAN_DEFAULT_ENGINE"] = default_engine
 
-    ensure_ollama_and_deps(qwen_model, ollama_models_dir)
-    if not args.skip_deepseek:
+    ensure_ollama_and_deps(qwen_model, ollama_models_dir, ollama_ctx, ollama_parallel)
+    if use_deepseek:
         ensure_llama_cpp(base)
         ensure_deepseek_shards(base)
 
@@ -279,7 +363,10 @@ def main() -> int:
             env = os.environ.copy()
             env["LUUVAN_QWEN_MODEL"] = qwen_model
             env["OLLAMA_MODELS"] = ollama_models_dir
-            _run(["python3", str(start_py)], env=env)
+            env["OLLAMA_CONTEXT_LENGTH"] = ollama_ctx
+            env["OLLAMA_NUM_PARALLEL"] = ollama_parallel
+            env["LUUVAN_DEFAULT_ENGINE"] = default_engine
+            _run(["python3", str(start_py), "--engine", default_engine], env=env)
 
     print("G4_BOOTSTRAP_DONE", flush=True)
     return 0

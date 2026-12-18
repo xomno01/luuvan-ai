@@ -279,10 +279,22 @@ def main() -> None:
 
     if cfg.get("OLLAMA_MODELS") and not os.environ.get("OLLAMA_MODELS"):
         os.environ["OLLAMA_MODELS"] = cfg["OLLAMA_MODELS"]
+    ollama_ctx = (
+        (os.environ.get("OLLAMA_CONTEXT_LENGTH") or cfg.get("OLLAMA_CONTEXT_LENGTH") or OLLAMA_CONTEXT_LENGTH).strip()
+        or OLLAMA_CONTEXT_LENGTH
+    )
+    ollama_parallel = (
+        (os.environ.get("OLLAMA_NUM_PARALLEL") or cfg.get("OLLAMA_NUM_PARALLEL") or OLLAMA_NUM_PARALLEL).strip()
+        or OLLAMA_NUM_PARALLEL
+    )
+    os.environ["OLLAMA_CONTEXT_LENGTH"] = ollama_ctx
+    os.environ["OLLAMA_NUM_PARALLEL"] = ollama_parallel
     ensure_ollama_ready(force_restart=args.restart_ollama)
     cfg["LUUVAN_QWEN_MODEL"] = MODEL_NAME
     if os.environ.get("OLLAMA_MODELS"):
         cfg["OLLAMA_MODELS"] = os.environ["OLLAMA_MODELS"]
+    cfg["OLLAMA_CONTEXT_LENGTH"] = ollama_ctx
+    cfg["OLLAMA_NUM_PARALLEL"] = ollama_parallel
     save_secret_env(ENV_FILE, cfg)
 
     srv_log = open(SERVER_LOG, "wb")
@@ -293,8 +305,8 @@ def main() -> None:
     srv_env["LUUVAN_DEFAULT_ENGINE"] = default_engine
     if cfg.get("OLLAMA_MODELS") or os.environ.get("OLLAMA_MODELS"):
         srv_env["OLLAMA_MODELS"] = os.environ.get("OLLAMA_MODELS") or cfg.get("OLLAMA_MODELS", "")
-    srv_env["OLLAMA_CONTEXT_LENGTH"] = OLLAMA_CONTEXT_LENGTH
-    srv_env["OLLAMA_NUM_PARALLEL"] = OLLAMA_NUM_PARALLEL
+    srv_env["OLLAMA_CONTEXT_LENGTH"] = ollama_ctx
+    srv_env["OLLAMA_NUM_PARALLEL"] = ollama_parallel
     srv_proc = subprocess.Popen(
         [
             "python3",
@@ -408,7 +420,7 @@ def main() -> None:
             ds_res = engine_manager.ensure_deepseek_running("127.0.0.1", 11434, MODEL_NAME, warmup=True)
             print("PRELOAD_DEEPSEEK_RESULT", json.dumps(ds_res, ensure_ascii=False), flush=True)
     else:
-        print(f"WARMING_UP_QWEN4 ctx={OLLAMA_CONTEXT_LENGTH} keep_alive=-1...", flush=True)
+        print(f"WARMING_UP_QWEN4 model={MODEL_NAME} ctx={ollama_ctx} keep_alive=-1...", flush=True)
         req = urllib.request.Request(
             f"{OLLAMA_URL}/api/chat",
             data=json.dumps(
@@ -418,7 +430,7 @@ def main() -> None:
                     "stream": False,
                     "think": False,
                     "keep_alive": -1,
-                    "options": {"num_ctx": int(OLLAMA_CONTEXT_LENGTH), "num_predict": 8},
+                    "options": {"num_ctx": int(ollama_ctx), "num_predict": 8},
                 }
             ).encode("utf-8"),
             headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},

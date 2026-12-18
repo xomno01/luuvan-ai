@@ -364,9 +364,21 @@ def ensure_deepseek(eng_name: str, eng_state: str) -> bool:
         return False
 
 
+def _ollama_runtime_env() -> dict[str, str]:
+    """Merge A100 Ollama defaults with per-GPU OLLAMA_CONTEXT_LENGTH & OLLAMA_NUM_PARALLEL overrides."""
+    merged = dict(A100_OLLAMA_ENV)
+    cfg = load_secret_env(ENV_FILE)
+    for k in ("OLLAMA_CONTEXT_LENGTH", "OLLAMA_NUM_PARALLEL", "OLLAMA_MAX_QUEUE", "OLLAMA_KV_CACHE_TYPE"):
+        val = (os.environ.get(k) or cfg.get(k) or "").strip()
+        if val:
+            merged[k] = val
+    return merged
+
+
 def warm_qwen4() -> bool:
     """Pre-warm Qwen 4 at tuned context length with keep_alive=-1 so it stays pinned in VRAM."""
-    num_ctx = int(A100_OLLAMA_ENV["OLLAMA_CONTEXT_LENGTH"])
+    ol_env = _ollama_runtime_env()
+    num_ctx = int(ol_env["OLLAMA_CONTEXT_LENGTH"])
     model_name = _resolve_qwen_model_name()
     payload = json.dumps(
         {
@@ -412,12 +424,13 @@ def ensure_ollama(allow_warm: bool = True) -> bool:
     except Exception as exc:
         log_event("ollama_health_failed", level="WARN", error=str(exc))
 
-    log_event("ollama_restarting", env_ctx=A100_OLLAMA_ENV["OLLAMA_CONTEXT_LENGTH"], parallel=A100_OLLAMA_ENV["OLLAMA_NUM_PARALLEL"])
+    ol_env = _ollama_runtime_env()
+    log_event("ollama_restarting", env_ctx=ol_env["OLLAMA_CONTEXT_LENGTH"], parallel=ol_env["OLLAMA_NUM_PARALLEL"])
     _kill_matching("ollama", exact=True)
     _kill_matching("/ollama/llama-server", exact=False)
 
     env = os.environ.copy()
-    env.update(A100_OLLAMA_ENV)
+    env.update(ol_env)
     env["OLLAMA_MODELS"] = _detect_models_dir()
 
     with open(OLLAMA_LOG, "ab") as log_f:
@@ -494,8 +507,9 @@ def ensure_server() -> bool:
     if def_eng:
         env["LUUVAN_DEFAULT_ENGINE"] = def_eng
     env["OLLAMA_MODELS"] = _detect_models_dir()
-    env["OLLAMA_CONTEXT_LENGTH"] = A100_OLLAMA_ENV["OLLAMA_CONTEXT_LENGTH"]
-    env["OLLAMA_NUM_PARALLEL"] = A100_OLLAMA_ENV["OLLAMA_NUM_PARALLEL"]
+    ol_env = _ollama_runtime_env()
+    env["OLLAMA_CONTEXT_LENGTH"] = ol_env["OLLAMA_CONTEXT_LENGTH"]
+    env["OLLAMA_NUM_PARALLEL"] = ol_env["OLLAMA_NUM_PARALLEL"]
 
     with open(SERVER_LOG, "ab") as log_f:
         proc = subprocess.Popen(
@@ -731,14 +745,15 @@ def run_supervisor() -> None:
     signal.signal(signal.SIGINT, _on_signal)
 
     lock_fd = acquire_singleton_lock()
+    ol_boot_env = _ollama_runtime_env()
     log_event(
         "watchdog_started",
         pid=os.getpid(),
         loop_sec=LOOP_INTERVAL_SEC,
         probe_sec=TUNNEL_PROBE_INTERVAL_SEC,
         heartbeat_sec=HEARTBEAT_INTERVAL_SEC,
-        ctx=A100_OLLAMA_ENV["OLLAMA_CONTEXT_LENGTH"],
-        parallel=A100_OLLAMA_ENV["OLLAMA_NUM_PARALLEL"],
+        ctx=ol_boot_env["OLLAMA_CONTEXT_LENGTH"],
+        parallel=ol_boot_env["OLLAMA_NUM_PARALLEL"],
     )
 
     active_url = find_live_tunnel_url(CLOUDFLARED_LOG)
