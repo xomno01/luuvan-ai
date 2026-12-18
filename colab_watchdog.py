@@ -1,4 +1,4 @@
-"""Self-healing Watchdog & Keepalive Supervisor for Luu Van AI on Colab A100."""
+"""Self-healing Watchdog & Keepalive Supervisor for Roloc AI on Colab A100."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ MAX_LOG_BYTES = 2 * 1024 * 1024
 ROTATE_KEEP_BYTES = 256 * 1024
 
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
-USER_AGENT = "LuuVanAI-Watchdog/1.0"
+USER_AGENT = "RolocAI-Watchdog/1.0"
 
 _STOP_REQUESTED = False
 
@@ -480,7 +480,7 @@ def _detect_gpu_label() -> str:
 
 
 def ensure_server() -> bool:
-    """Verify Luu Van AI server.py on port 8790 is healthy; relaunch if down."""
+    """Verify Roloc AI server.py on port 8790 is healthy; relaunch if down."""
     try:
         status, _ = _http_get_json(f"http://127.0.0.1:{PORT}/api/auth/me", timeout=4.0)
         if status == 200:
@@ -859,7 +859,7 @@ def spawn_daemon() -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Luu Van AI Watchdog Supervisor")
+    parser = argparse.ArgumentParser(description="Roloc AI Watchdog Supervisor")
     parser.add_argument(
         "--daemon",
         action="store_true",

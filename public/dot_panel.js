@@ -238,7 +238,7 @@
         els.dotTaskTitle.value = "";
         els.dotTaskPrompt.value = "";
         await loadTasks();
-        callbacks.toast("Đã giao nhiệm vụ nền cho Lưu Vân Dot", "ok");
+        callbacks.toast("Đã giao nhiệm vụ nền cho Roloc Dot", "ok");
       }
     });
 

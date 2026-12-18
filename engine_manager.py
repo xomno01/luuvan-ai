@@ -321,8 +321,8 @@ def _write_engine_state(patch: dict, qwen_model: str = DEFAULT_QWEN_MODEL) -> di
 
 
 def is_deepseek_locked() -> bool:
-    """Return True when deployment locks inference to DeepSeek-V4.1 (unless explicitly unlocked)."""
-    return os.environ.get("LUUVAN_LOCK_DEEPSEEK", "1").strip().lower() not in ("0", "false", "no", "off")
+    """Return True only when deployment explicitly sets LUUVAN_LOCK_DEEPSEEK=1/true/yes/on."""
+    return os.environ.get("LUUVAN_LOCK_DEEPSEEK", "0").strip().lower() in ("1", "true", "yes", "on")
 
 
 def is_deepseek_model(model_name: str | None) -> bool:
@@ -871,7 +871,7 @@ def switch_engine(
 
 
 def convert_messages_to_openai(messages: list[dict], has_vision: bool = False) -> list[dict]:
-    """Translate Luu Van / Ollama internal message list to OpenAI /v1/chat/completions schema."""
+    """Translate Roloc AI / Ollama internal message list to OpenAI /v1/chat/completions schema."""
     out: list[dict] = []
     pending_call_ids: list[tuple[str, str]] = []
     seq = 0

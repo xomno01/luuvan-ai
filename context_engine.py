@@ -1,4 +1,4 @@
-"""3-Tier Lossless Long-Context Memory & Session Ledger for Luu Van AI."""
+"""3-Tier Lossless Long-Context Memory & Session Ledger for Roloc AI."""
 
 from __future__ import annotations
 

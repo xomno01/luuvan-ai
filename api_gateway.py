@@ -16,6 +16,7 @@ import engine_manager
 import harness_engine
 import ide_engine
 import multi_agent_engine
+import shield_bridge
 import skills_engine
 import tools_engine
 
@@ -31,6 +32,7 @@ _EXTERNAL_ALIAS_PREFIXES = (
     "auto",
     "default",
     "luuvan",
+    "roloc",
 )
 
 
@@ -133,7 +135,7 @@ def resolve_api_model(
 
     is_alias = (
         not req
-        or low in ("auto", "default", "luuvan", "luuvan-ai")
+        or low in ("auto", "default", "luuvan", "luuvan-ai", "roloc", "roloc-ai")
         or (low.startswith(_EXTERNAL_ALIAS_PREFIXES) and not engine_manager.is_deepseek_model(req))
     )
     if is_alias:
@@ -222,8 +224,8 @@ def resolve_api_effort(body: dict, protocol: str) -> dict:
 
 
 def _should_use_server_agent(body: dict, key_info: dict, effort_info: dict) -> tuple[bool, object, tuple[int, str] | None]:
-    raw_lt = body.get("luuvan_tools")
-    agent_flag = bool(body.get("luuvan_agent"))
+    raw_lt = body.get("roloc_tools") if body.get("roloc_tools") is not None else body.get("luuvan_tools")
+    agent_flag = bool(body.get("roloc_agent") or body.get("luuvan_agent"))
     multi_req = effort_info.get("agent_mode") in ("multi_2", "multi_3")
     explicit_tools = (isinstance(raw_lt, str) and bool(raw_lt.strip())) or (isinstance(raw_lt, list) and len(raw_lt) > 0)
     use_agent = bool(explicit_tools or agent_flag or multi_req)
@@ -521,6 +523,51 @@ def _gemini_to_internal(body: dict) -> list[dict]:
     return out
 
 
+def _messages_for_ollama_chat(messages: list[dict]) -> list[dict]:
+    """Convert OpenAI string tool_calls.function.arguments into dicts expected by Ollama /api/chat."""
+    out: list[dict] = []
+    for m in messages:
+        if not isinstance(m, dict):
+            continue
+        tcs = m.get("tool_calls")
+        if not isinstance(tcs, list) or not tcs:
+            out.append(m)
+            continue
+        norm_tcs: list[dict] = []
+        for tc in tcs:
+            if not isinstance(tc, dict):
+                continue
+            fn = tc.get("function")
+            if isinstance(fn, dict):
+                raw_args = fn.get("arguments")
+                if isinstance(raw_args, dict):
+                    parsed_args = raw_args
+                elif isinstance(raw_args, str) and raw_args.strip():
+                    try:
+                        loaded = json.loads(raw_args)
+                        parsed_args = loaded if isinstance(loaded, dict) else {}
+                    except Exception:
+                        parsed_args = {}
+                else:
+                    parsed_args = {}
+                norm_tcs.append({**tc, "function": {**fn, "arguments": parsed_args}})
+            else:
+                norm_tcs.append(dict(tc))
+        out.append({**m, "tool_calls": norm_tcs})
+    return out
+
+
+def _shield_bypass_requested(handler) -> bool:
+    hdrs = getattr(handler, "headers", None)
+    val = hdrs.get("X-Shield-Bypass") if hdrs is not None else ""
+    return str(val or "").strip().lower() in ("1", "true", "yes")
+
+
+def _handler_headers_dict(handler) -> dict[str, str]:
+    hdrs = getattr(handler, "headers", None)
+    return {str(k): str(v) for k, v in hdrs.items()} if hdrs is not None else {}
+
+
 def _run_direct_completion(
     handler,
     model: str,
@@ -561,7 +608,7 @@ def _run_direct_completion(
 
     payload: dict = {
         "model": model,
-        "messages": messages,
+        "messages": _messages_for_ollama_chat(messages),
         "stream": True,
         "options": options,
     }
@@ -657,7 +704,7 @@ def _run_server_agentic_completion(
     tools_spec: object,
     on_delta=None,
 ) -> dict:
-    """Execute Lưu Vân's full 47-tool / Skill / Harness² / Multi-Agent loop headlessly for /v1 APIs."""
+    """Execute Roloc AI's full 47-tool / Skill / Harness² / Multi-Agent loop headlessly for /v1 APIs."""
     prof = effort_info["profile"]
     effort_id = effort_info["effort_id"]
     agent_mode = effort_info["agent_mode"]
@@ -835,11 +882,12 @@ def _write_sse_frame(handler, payload: dict, event_name: str = "") -> None:
 
 
 def _handle_models_get(handler, path: str, protocol: str, req_id: str) -> None:
-    ds_ok = engine_manager.is_deepseek_healthy(timeout=1.5)
-    ds_locked = bool(engine_manager.is_deepseek_locked() and (engine_manager.is_deepseek_available() or ds_ok))
+    ds_avail = engine_manager.is_deepseek_available()
+    ds_ok = engine_manager.is_deepseek_healthy(timeout=1.5) if ds_avail else False
+    ds_locked = bool(engine_manager.is_deepseek_locked() and (ds_avail or ds_ok))
     ctx_ds = int(engine_manager.detect_hardware_profile()["deepseek_tuning"]["ctx"])
     items: list[dict] = []
-    if ds_ok or ds_locked:
+    if ds_ok or ds_avail or ds_locked:
         items.append({
             "id": engine_manager.DEEPSEEK_MODEL_ID,
             "object": "model",
@@ -971,6 +1019,10 @@ def _handle_openai_chat(handler, path: str, body: dict, key_info: dict, req_id: 
     cid = _new_id("chatcmpl")
     now_ts = int(time.time())
     ret_model = requested.strip() or model
+    shield_bypass = _shield_bypass_requested(handler)
+    shield_sid = shield_bridge.resolve_server_session_id(
+        _handler_headers_dict(handler), body, messages, "openai_chat", key_id=str(key_info.get("id") or "")
+    )
     resp_hdrs = {
         "X-Request-Id": req_id,
         "X-LuuVan-Model": model,
@@ -1018,10 +1070,21 @@ def _handle_openai_chat(handler, path: str, body: dict, key_info: dict, req_id: 
                     handler, model, use_ds, messages, body, options, effort_info, tools_spec, on_delta=_on_delta
                 )
             else:
-                res = _run_direct_completion(
-                    handler, model, use_ds, messages, client_tools, options, effort_info["think"],
-                    response_format=body.get("response_format"), stop=body.get("stop"), tool_choice=body.get("tool_choice"),
-                    on_delta=_on_delta,
+                res = shield_bridge.run_shielded_direct_completion(
+                    model=model,
+                    use_ds=use_ds,
+                    messages=messages,
+                    tools=client_tools,
+                    explicit_ctx=options.get("num_ctx"),
+                    session_id=shield_sid,
+                    resp_hdrs=resp_hdrs,
+                    streamed_flag=lambda: sse_started,
+                    bypass=shield_bypass,
+                    run_fn=lambda packed_msgs: _run_direct_completion(
+                        handler, model, use_ds, packed_msgs, client_tools, options, effort_info["think"],
+                        response_format=body.get("response_format"), stop=body.get("stop"), tool_choice=body.get("tool_choice"),
+                        on_delta=_on_delta,
+                    ),
                 )
             _ensure_sse()
             if streamed_chars == 0 and res["content"]:
@@ -1088,9 +1151,19 @@ def _handle_openai_chat(handler, path: str, body: dict, key_info: dict, req_id: 
         if use_agent:
             res = _run_server_agentic_completion(handler, model, use_ds, messages, body, options, effort_info, tools_spec)
         else:
-            res = _run_direct_completion(
-                handler, model, use_ds, messages, client_tools, options, effort_info["think"],
-                response_format=body.get("response_format"), stop=body.get("stop"), tool_choice=body.get("tool_choice"),
+            res = shield_bridge.run_shielded_direct_completion(
+                model=model,
+                use_ds=use_ds,
+                messages=messages,
+                tools=client_tools,
+                explicit_ctx=options.get("num_ctx"),
+                session_id=shield_sid,
+                resp_hdrs=resp_hdrs,
+                bypass=shield_bypass,
+                run_fn=lambda packed_msgs: _run_direct_completion(
+                    handler, model, use_ds, packed_msgs, client_tools, options, effort_info["think"],
+                    response_format=body.get("response_format"), stop=body.get("stop"), tool_choice=body.get("tool_choice"),
+                ),
             )
     except Exception as exc:
         err_status = int(getattr(exc, "status", 502) or 502)
@@ -1167,6 +1240,10 @@ def _handle_openai_responses(handler, body: dict, key_info: dict, req_id: str) -
     resp_id = _new_id("resp")
     now_ts = int(time.time())
     ret_model = requested.strip() or model
+    shield_bypass = _shield_bypass_requested(handler)
+    shield_sid = shield_bridge.resolve_server_session_id(
+        _handler_headers_dict(handler), body, messages, "openai_responses", key_id=str(key_info.get("id") or "")
+    )
     resp_hdrs = {
         "X-Request-Id": req_id,
         "X-LuuVan-Model": model,
@@ -1188,6 +1265,14 @@ def _handle_openai_responses(handler, body: dict, key_info: dict, req_id: str) -
         }
 
     if is_stream:
+        stream_pack = None
+        active_msgs = messages
+        if not use_agent and not shield_bypass:
+            stream_pack = shield_bridge.shield_pack_round(
+                shield_sid, messages, client_tools, model, use_ds=use_ds, explicit_ctx=options.get("num_ctx")
+            )
+            active_msgs = stream_pack.messages
+            resp_hdrs.update(shield_bridge.shield_diag_headers(stream_pack, shield_sid, retries=0))
         _begin_sse(handler, resp_hdrs)
         _write_sse_frame(handler, {"type": "response.created", "response": _build_resp_obj("in_progress", [], "", 0, 0)}, "response.created")
         _write_sse_frame(handler, {"type": "response.in_progress", "response": _build_resp_obj("in_progress", [], "", 0, 0)}, "response.in_progress")
@@ -1229,10 +1314,12 @@ def _handle_openai_responses(handler, body: dict, key_info: dict, req_id: str) -
                 )
             else:
                 res = _run_direct_completion(
-                    handler, model, use_ds, messages, client_tools, options, effort_info["think"],
+                    handler, model, use_ds, active_msgs, client_tools, options, effort_info["think"],
                     response_format=resp_fmt, stop=body.get("stop"), tool_choice=body.get("tool_choice"),
                     on_delta=_on_delta,
                 )
+                if stream_pack is not None:
+                    shield_bridge.observe_prompt_tokens(model, stream_pack.after_tokens, int(res.get("prompt_tokens") or 0))
 
             output_items: list[dict] = []
             if res["thinking"]:
@@ -1314,9 +1401,19 @@ def _handle_openai_responses(handler, body: dict, key_info: dict, req_id: str) -
         if use_agent:
             res = _run_server_agentic_completion(handler, model, use_ds, messages, body, options, effort_info, tools_spec)
         else:
-            res = _run_direct_completion(
-                handler, model, use_ds, messages, client_tools, options, effort_info["think"],
-                response_format=resp_fmt, stop=body.get("stop"), tool_choice=body.get("tool_choice"),
+            res = shield_bridge.run_shielded_direct_completion(
+                model=model,
+                use_ds=use_ds,
+                messages=messages,
+                tools=client_tools,
+                explicit_ctx=options.get("num_ctx"),
+                session_id=shield_sid,
+                resp_hdrs=resp_hdrs,
+                bypass=shield_bypass,
+                run_fn=lambda packed_msgs: _run_direct_completion(
+                    handler, model, use_ds, packed_msgs, client_tools, options, effort_info["think"],
+                    response_format=resp_fmt, stop=body.get("stop"), tool_choice=body.get("tool_choice"),
+                ),
             )
     except Exception as exc:
         send_protocol_error(handler, "openai", getattr(exc, "status", 502), getattr(exc, "message", str(exc)), "api_error", req_id)
@@ -1396,6 +1493,10 @@ def _handle_anthropic_messages(handler, body: dict, key_info: dict, req_id: str)
     is_stream = bool(body.get("stream"))
     msg_id = _new_id("msg")
     ret_model = requested.strip() or model
+    shield_bypass = _shield_bypass_requested(handler)
+    shield_sid = shield_bridge.resolve_server_session_id(
+        _handler_headers_dict(handler), body, messages, "anthropic_messages", key_id=str(key_info.get("id") or "")
+    )
     resp_hdrs = {
         "X-Request-Id": req_id,
         "X-LuuVan-Model": model,
@@ -1404,6 +1505,14 @@ def _handle_anthropic_messages(handler, body: dict, key_info: dict, req_id: str)
     }
 
     if is_stream:
+        stream_pack = None
+        active_msgs = messages
+        if not use_agent and not shield_bypass:
+            stream_pack = shield_bridge.shield_pack_round(
+                shield_sid, messages, client_tools, model, use_ds=use_ds, explicit_ctx=options.get("num_ctx")
+            )
+            active_msgs = stream_pack.messages
+            resp_hdrs.update(shield_bridge.shield_diag_headers(stream_pack, shield_sid, retries=0))
         _begin_sse(handler, resp_hdrs)
         _write_sse_frame(handler, {
             "type": "message_start",
@@ -1472,9 +1581,11 @@ def _handle_anthropic_messages(handler, body: dict, key_info: dict, req_id: str)
                 )
             else:
                 res = _run_direct_completion(
-                    handler, model, use_ds, messages, client_tools, options, effort_info["think"],
+                    handler, model, use_ds, active_msgs, client_tools, options, effort_info["think"],
                     stop=body.get("stop_sequences"), tool_choice=oai_tc, on_delta=_on_delta,
                 )
+                if stream_pack is not None:
+                    shield_bridge.observe_prompt_tokens(model, stream_pack.after_tokens, int(res.get("prompt_tokens") or 0))
             if open_kind != "text" and res["content"]:
                 _on_delta(res["content"], "")
             _close_open()
@@ -1517,9 +1628,19 @@ def _handle_anthropic_messages(handler, body: dict, key_info: dict, req_id: str)
         if use_agent:
             res = _run_server_agentic_completion(handler, model, use_ds, messages, body, options, effort_info, tools_spec)
         else:
-            res = _run_direct_completion(
-                handler, model, use_ds, messages, client_tools, options, effort_info["think"],
-                stop=body.get("stop_sequences"), tool_choice=oai_tc,
+            res = shield_bridge.run_shielded_direct_completion(
+                model=model,
+                use_ds=use_ds,
+                messages=messages,
+                tools=client_tools,
+                explicit_ctx=options.get("num_ctx"),
+                session_id=shield_sid,
+                resp_hdrs=resp_hdrs,
+                bypass=shield_bypass,
+                run_fn=lambda packed_msgs: _run_direct_completion(
+                    handler, model, use_ds, packed_msgs, client_tools, options, effort_info["think"],
+                    stop=body.get("stop_sequences"), tool_choice=oai_tc,
+                ),
             )
     except Exception as exc:
         send_protocol_error(handler, "anthropic", getattr(exc, "status", 502), getattr(exc, "message", str(exc)), "api_error", req_id)
@@ -1582,6 +1703,10 @@ def _handle_gemini_generate(handler, path: str, raw_query: str, body: dict, key_
     resp_fmt = {"type": "json_object"} if gc.get("responseMimeType") == "application/json" else None
     options = _extract_options(body, "gemini", use_ds=use_ds)
     is_stream = action == "streamGenerateContent"
+    shield_bypass = _shield_bypass_requested(handler)
+    shield_sid = shield_bridge.resolve_server_session_id(
+        _handler_headers_dict(handler), body, messages, "gemini", key_id=str(key_info.get("id") or "")
+    )
     resp_hdrs = {
         "X-Request-Id": req_id,
         "X-LuuVan-Model": model,
@@ -1605,6 +1730,14 @@ def _handle_gemini_generate(handler, path: str, raw_query: str, body: dict, key_
         }
 
     if is_stream:
+        stream_pack = None
+        active_msgs = messages
+        if not use_agent and not shield_bypass:
+            stream_pack = shield_bridge.shield_pack_round(
+                shield_sid, messages, client_tools, model, use_ds=use_ds, explicit_ctx=options.get("num_ctx")
+            )
+            active_msgs = stream_pack.messages
+            resp_hdrs.update(shield_bridge.shield_diag_headers(stream_pack, shield_sid, retries=0))
         _begin_sse(handler, resp_hdrs)
         g_streamed = 0
 
@@ -1626,9 +1759,11 @@ def _handle_gemini_generate(handler, path: str, raw_query: str, body: dict, key_
                 )
             else:
                 res = _run_direct_completion(
-                    handler, model, use_ds, messages, client_tools, options, effort_info["think"],
+                    handler, model, use_ds, active_msgs, client_tools, options, effort_info["think"],
                     response_format=resp_fmt, stop=gc.get("stopSequences"), on_delta=_on_delta,
                 )
+                if stream_pack is not None:
+                    shield_bridge.observe_prompt_tokens(model, stream_pack.after_tokens, int(res.get("prompt_tokens") or 0))
             if g_streamed == 0 and res["content"]:
                 _on_delta(res["content"], "")
             tail_parts: list[dict] = [
@@ -1651,9 +1786,19 @@ def _handle_gemini_generate(handler, path: str, raw_query: str, body: dict, key_
         if use_agent:
             res = _run_server_agentic_completion(handler, model, use_ds, messages, body, options, effort_info, tools_spec)
         else:
-            res = _run_direct_completion(
-                handler, model, use_ds, messages, client_tools, options, effort_info["think"],
-                response_format=resp_fmt, stop=gc.get("stopSequences"),
+            res = shield_bridge.run_shielded_direct_completion(
+                model=model,
+                use_ds=use_ds,
+                messages=messages,
+                tools=client_tools,
+                explicit_ctx=options.get("num_ctx"),
+                session_id=shield_sid,
+                resp_hdrs=resp_hdrs,
+                bypass=shield_bypass,
+                run_fn=lambda packed_msgs: _run_direct_completion(
+                    handler, model, use_ds, packed_msgs, client_tools, options, effort_info["think"],
+                    response_format=resp_fmt, stop=gc.get("stopSequences"),
+                ),
             )
     except Exception as exc:
         send_protocol_error(handler, "gemini", getattr(exc, "status", 502), getattr(exc, "message", str(exc)), "api_error", req_id)

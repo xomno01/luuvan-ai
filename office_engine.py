@@ -90,7 +90,7 @@ def create_docx(
     path: str,
     title: str,
     subtitle: str = "",
-    author: str = "Lưu Vân AI",
+    author: str = "Roloc AI",
     sections: list[dict] | None = None,
 ) -> dict:
     """Generate a professionally styled Vietnamese Word (.docx) document inside the workspace."""
@@ -115,7 +115,7 @@ def create_docx(
         if p_sub.runs:
             p_sub.runs[0].italic = True
             p_sub.runs[0].font.color.rgb = RGBColor(71, 85, 105)
-    meta_line = f"{str(author or 'Lưu Vân AI').strip()} · {datetime.now().strftime('%d/%m/%Y %H:%M')}"
+    meta_line = f"{str(author or 'Roloc AI').strip()} · {datetime.now().strftime('%d/%m/%Y %H:%M')}"
     p_meta = doc.add_paragraph(meta_line)
     if p_meta.runs:
         p_meta.runs[0].font.size = Pt(9.5)
@@ -381,7 +381,7 @@ def create_pdf(
     st_cell_hdr = ParagraphStyle("LVCellHdr", parent=st_cell, fontName=font_bold, textColor=colors.white)
 
     story: list[Any] = [Paragraph(html_mod.escape(str(title or "Báo cáo")), st_title)]
-    sub_line = str(subtitle or "").strip() or f"Lưu Vân AI · {datetime.now().strftime('%d/%m/%Y')}"
+    sub_line = str(subtitle or "").strip() or f"Roloc AI · {datetime.now().strftime('%d/%m/%Y')}"
     story.append(Paragraph(html_mod.escape(sub_line), st_sub))
 
     for sec in norm_secs:
@@ -447,7 +447,7 @@ def create_slides(
     html_rel_in = raw_path[:-5] + ".html" if raw_path.lower().endswith(".pptx") else _ensure_ext(raw_path, ".html")
     _, html_target, html_rel = _jail_office_target(ws_id, html_rel_in, ".html")
 
-    raw_slides = slides if isinstance(slides, list) and slides else [{"title": title, "bullets": [subtitle or "Lưu Vân AI"]}]
+    raw_slides = slides if isinstance(slides, list) and slides else [{"title": title, "bullets": [subtitle or "Roloc AI"]}]
     norm_slides: list[dict] = []
     for idx, s in enumerate(raw_slides[:MAX_SLIDES]):
         if isinstance(s, str):

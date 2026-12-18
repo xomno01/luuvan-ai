@@ -1,4 +1,4 @@
-"""Modular agentic tool engine and NVIDIA GPU telemetry for Luu Van AI."""
+"""Modular agentic tool engine and NVIDIA GPU telemetry for Roloc AI."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ MAX_DOWNLOAD_BYTES, MAX_DECOMPRESSED_BYTES = 1_572_864, 3_145_728
 FETCH_TIMEOUT_SEC, MAX_REDIRECTS, PYTHON_TIMEOUT_SEC = 12, 5, 10
 MAX_PYTHON_OUTPUT_CHARS, MAX_CODE_BYTES, TELEMETRY_CACHE_TTL_SEC = 6000, 65_536, 1.5
 DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-WIKI_UA = os.environ.get("LUUVAN_WIKI_UA", "LuuVanAI-Tools/1.0 (+https://github.com/xomno01/luuvan-ai)")
+WIKI_UA = os.environ.get("LUUVAN_WIKI_UA", "RolocAI-Tools/1.0 (+https://github.com/xomno01/luuvan-ai)")
 SKIP_TAGS = frozenset({"script", "style", "noscript", "nav", "footer", "svg", "template"})
 BLOCK_TAGS = frozenset({"p", "div", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "article", "section"})
 BINARY_PREFIXES = ("image/", "video/", "audio/", "application/pdf", "application/octet-stream", "application/zip")
@@ -157,7 +157,10 @@ def get_tools_for_request(
 
 _CTX_START = "<!-- luuvan:ctx:start -->"
 _CTX_END = "<!-- luuvan:ctx:end -->"
-_LEGACY_SYS_PREFIX = "Bạn là **Lưu Vân AI**, trợ lý AI tự chủ toàn năng chạy trực tiếp trên GPU riêng"
+_LEGACY_SYS_PREFIXES = (
+    "Bạn là **Roloc AI**, trợ lý AI tự chủ toàn năng chạy trực tiếp trên GPU riêng",
+    "Bạn là **Roloc AI**, trợ lý AI tự chủ toàn năng chạy trực tiếp trên GPU riêng",
+)
 
 
 def _resolve_skills_context(active_skills: object) -> tuple[list[dict], str]:
@@ -244,7 +247,7 @@ def build_tool_system_prompt(
 
     # Line 1 MUST stay 100% static (no live seconds) so llama.cpp / Ollama KV cache reuses prefix across turns.
     sections: list[str] = [
-        f"Bạn là **Lưu Vân AI**, trợ lý AI tự chủ toàn năng chạy trực tiếp trên GPU riêng ({gpu_label})."
+        f"Bạn là **Roloc AI**, trợ lý AI tự chủ toàn năng chạy trực tiếp trên GPU riêng ({gpu_label})."
     ]
     if tool_bullets:
         sections.append(
@@ -332,7 +335,7 @@ def inject_tool_system_prompt(
                 existing,
                 flags=re.DOTALL,
             ).strip()
-            if cleaned.startswith(_LEGACY_SYS_PREFIX):
+            if cleaned.startswith(_LEGACY_SYS_PREFIXES):
                 copy["content"] = tagged
             else:
                 copy["content"] = f"{tagged}\n\n{cleaned}" if cleaned else tagged

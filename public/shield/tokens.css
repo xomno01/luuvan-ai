@@ -1,0 +1,51 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: custom (Roloc Shield) · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4 · weakest: V, utilitarian session telemetry view; anchored around live token-budget ledger and lossless vault search */
+
+:root {
+  --color-ground: oklch(97.2% 0.008 92);
+  --color-surface: oklch(94.8% 0.011 92);
+  --color-panel: oklch(99.0% 0.006 92);
+  --color-ink: oklch(19.5% 0.014 88);
+  --color-ink-muted: oklch(42.0% 0.015 88);
+  --color-border: oklch(80.0% 0.015 88);
+  --color-border-strong: oklch(52.0% 0.016 88);
+  --color-accent: oklch(45.0% 0.132 152);
+  --color-accent-hover: oklch(39.0% 0.132 152);
+  --color-accent-ink: oklch(98.5% 0.008 152);
+  --color-accent-soft: oklch(92.0% 0.032 152);
+  --color-warn: oklch(50.0% 0.145 58);
+  --color-warn-soft: oklch(93.5% 0.035 58);
+  --color-danger: oklch(48.0% 0.175 26);
+  --color-danger-ink: oklch(98.5% 0.008 26);
+  --color-danger-soft: oklch(94.0% 0.035 26);
+  --color-focus: oklch(42.0% 0.165 245);
+  --color-selection-bg: oklch(86.0% 0.065 152);
+
+  --font-display: 'Be Vietnam Pro', 'IBM Plex Sans', 'Segoe UI', sans-serif;
+  --font-body: 'Be Vietnam Pro', 'IBM Plex Sans', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+
+  --text-base: 16px;
+  --text-sm: 14px;
+  --text-xs: 13px;
+  --text-h1: 22px;
+  --text-h2: 18px;
+  --text-stat: 24px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-pill: 999px;
+
+  --control-height: 38px;
+  --dur-micro: 120ms;
+  --dur-short: 200ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}

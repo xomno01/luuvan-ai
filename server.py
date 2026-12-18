@@ -1,4 +1,4 @@
-"""Standalone self-hosted server for Luu Van AI (3D Web Chat + OpenAI /v1 API)."""
+"""Standalone self-hosted server for Roloc AI (3D Web Chat + OpenAI /v1 API)."""
 
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ import engine_manager
 import harness_engine
 import ide_engine
 import multi_agent_engine
+import shield_bridge
 import skills_engine
 import studio_routes
 import tools_engine
@@ -195,7 +196,7 @@ def extract_tool_calls(msg: dict, round_idx: int, start_idx: int) -> list[dict]:
 
 
 class LuuVanHandler(BaseHTTPRequestHandler):
-    """HTTP handler serving Luu Van AI UI, auth, Web Chat SSE, and OpenAI /v1 API."""
+    """HTTP handler serving Roloc AI UI, auth, Web Chat SSE, and OpenAI /v1 API."""
 
     api_key: str
     cookie_secret: bytes
@@ -511,20 +512,19 @@ class LuuVanHandler(BaseHTTPRequestHandler):
 
         if path == "/api/auth/me":
             ds_healthy = engine_manager.is_deepseek_healthy(timeout=0.6)
-            st_engine = engine_manager.read_engine_state(DEFAULT_MODEL).get("engine")
+            st_engine = str(engine_manager.read_engine_state(DEFAULT_MODEL).get("engine") or "").strip().lower()
             use_ds_default = ds_healthy or (
                 engine_manager.is_deepseek_available()
                 and (
                     engine_manager.is_deepseek_locked()
                     or st_engine == "deepseek"
-                    or engine_manager.get_default_engine() == "deepseek"
                 )
             )
             self._send_json(
                 200,
                 {
                     "authenticated": self._has_valid_web_auth(),
-                    "brand": "Lưu Vân AI",
+                    "brand": "Roloc AI",
                     "host_mode": "Self-Hosted Local GPU",
                     "gpu_label": self.gpu_label,
                     "default_model": engine_manager.DEEPSEEK_MODEL_ID if use_ds_default else DEFAULT_MODEL,
@@ -547,13 +547,15 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             return
 
         if (
-            path in ("/api/skills", "/api/harness", "/api/engine/status", "/api/keys")
+            path in ("/api/skills", "/api/harness", "/api/engine/status", "/api/keys", "/api/shield")
             or path.startswith(
-                ("/api/workspace", "/api/browser", "/api/memory", "/api/dot", "/api/skills/", "/api/session/", "/api/harness/", "/api/engine/")
+                ("/api/workspace", "/api/browser", "/api/memory", "/api/dot", "/api/skills/", "/api/session/", "/api/harness/", "/api/engine/", "/api/shield/")
             )
         ):
             if not self._has_valid_web_auth():
                 self._send_json(401, {"error": "Unauthorized"})
+                return
+            if shield_bridge.handle_shield_api_get(self, path, raw_query):
                 return
             if studio_routes.handle_studio_get(self, path, raw_query):
                 return
@@ -603,7 +605,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             )
             self._send_json(
                 200,
-                {"authenticated": True, "brand": "Lưu Vân AI"},
+                {"authenticated": True, "brand": "Roloc AI"},
                 extra_headers={"Set-Cookie": cookie_val},
             )
             return
@@ -630,11 +632,13 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         if (
             path == "/api/keys"
             or path.startswith(
-                ("/api/workspace", "/api/browser", "/api/memory", "/api/dot", "/api/approvals", "/api/skills/", "/api/session/", "/api/engine/", "/api/harness/")
+                ("/api/workspace", "/api/browser", "/api/memory", "/api/dot", "/api/approvals", "/api/skills/", "/api/session/", "/api/engine/", "/api/harness/", "/api/shield/")
             )
         ):
             if not self._has_valid_web_auth():
                 self._send_json(401, {"error": "Unauthorized"})
+                return
+            if shield_bridge.handle_shield_api_post(self, path):
                 return
             if studio_routes.handle_studio_post(self, path):
                 return
@@ -662,9 +666,11 @@ class LuuVanHandler(BaseHTTPRequestHandler):
 
     def do_DELETE(self) -> None:
         path, raw_query = self.path.split("?", 1) if "?" in self.path else (self.path, "")
-        if path.startswith(("/api/workspace", "/api/memory", "/api/dot", "/api/skills/", "/api/session/", "/api/harness/", "/api/keys/")):
+        if path.startswith(("/api/workspace", "/api/memory", "/api/dot", "/api/skills/", "/api/session/", "/api/harness/", "/api/keys/", "/api/shield/")):
             if not self._has_valid_web_auth():
                 self._send_json(401, {"error": "Unauthorized"})
+                return
+            if shield_bridge.handle_shield_api_delete(self, path, raw_query):
                 return
             if studio_routes.handle_studio_delete(self, path, raw_query):
                 return
@@ -708,7 +714,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                 200,
                 {
                     "ok": True,
-                    "brand": "Lưu Vân AI",
+                    "brand": "Roloc AI",
                     "host_mode": "Self-Hosted Local GPU",
                     "gpu_label": self.gpu_label,
                     "default_model": active_default,
@@ -728,7 +734,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                 200,
                 {
                     "ok": bool(engine_status.get("deepseek_healthy")),
-                    "brand": "Lưu Vân AI",
+                    "brand": "Roloc AI",
                     "host_mode": "Self-Hosted Local GPU",
                     "gpu_label": self.gpu_label,
                     "default_model": active_default,
@@ -1030,6 +1036,17 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             round_content_parts: list[str] = []
             round_thinking_parts: list[str] = []
             round_tool_calls: list[dict] = []
+            try:
+                working = shield_bridge.shield_pack_round(
+                    session_id or "web_agent",
+                    working,
+                    active_tools if round_idx < max_rounds else None,
+                    model,
+                    use_ds=use_deepseek,
+                    explicit_ctx=options.get("num_ctx"),
+                ).messages
+            except Exception:
+                pass
 
             if use_deepseek:
                 if not preamble_sent and callable(preamble_fn):
@@ -1724,7 +1741,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Luu Van AI Self-Hosted Server")
+    parser = argparse.ArgumentParser(description="Roloc AI Self-Hosted Server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--ollama-host", default="127.0.0.1")

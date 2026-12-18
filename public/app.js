@@ -89,7 +89,7 @@
     models: [],
     selectedModel: "deepseek-v4.1-flash-uncensored",
     defaultModel: "deepseek-v4.1-flash-uncensored",
-    deepseekLocked: true,
+    deepseekLocked: false,
     health: null,
     prefs: { ...DEFAULT_PREFS },
     pendingImages: [],
@@ -1205,7 +1205,7 @@
         `model_provider = "luuvan"\n` +
         `model = "${modelId}"\n\n` +
         `[model_providers.luuvan]\n` +
-        `name = "Luu Van AI"\n` +
+        `name = "Roloc AI"\n` +
         `base_url = "${origin}/v1"\n` +
         `env_key = "LUUVAN_API_KEY"\n` +
         `wire_api = "responses"`;
@@ -1221,7 +1221,7 @@
         `curl "${origin}/v1beta/models/${modelId}:generateContent" \\\n` +
         `  -H "x-goog-api-key: YOUR_ACCESS_KEY" \\\n` +
         `  -H "Content-Type: application/json" \\\n` +
-        `  -d '{"contents":[{"role":"user","parts":[{"text":"Chào Lưu Vân AI"}]}]}'`;
+        `  -d '{"contents":[{"role":"user","parts":[{"text":"Chào Roloc AI"}]}]}'`;
     } else if (tab === "agentic") {
       els.shareApiSnippet.textContent =
         `curl "${origin}/v1/chat/completions" \\\n` +
@@ -1237,7 +1237,7 @@
         `)\n` +
         `resp = client.chat.completions.create(\n` +
         `    model="${modelId}",\n` +
-        `    messages=[{"role": "user", "content": "Chào Lưu Vân AI"}],\n` +
+        `    messages=[{"role": "user", "content": "Chào Roloc AI"}],\n` +
         `)\n` +
         `print(resp.choices[0].message.content)`;
     }
@@ -1482,7 +1482,7 @@
 
   function renderMessages(chat, animateMorph = false) {
     const messages = chat ? chat.messages || [] : [];
-    els.activeChatTitle.textContent = chat ? chat.title : "Lưu Vân AI";
+    els.activeChatTitle.textContent = chat ? chat.title : "Roloc AI";
 
     if (!messages.length) {
       setWorkspaceEmpty(true, false);
@@ -1586,7 +1586,7 @@
               `<span class="msg-avatar" aria-hidden="true">` +
                 `<svg width="14" height="14" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6L40 15V33L24 42L8 33V15L24 6Z" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>` +
               `</span>` +
-              `<span>Lưu Vân AI</span>` +
+              `<span>Roloc AI</span>` +
             `</div>` +
             `${skillsHtml}${matchedHtml}${agentTeamHtml}${phasesHtml}${toolsHtml}${hookBadgesHtml}${citationsHtml}${pythonHtml}${thoughtHtml}${proseHtml}${savedLessonHtml}${filesHtml}${actionsHtml}` +
           `</div>` +
@@ -2362,7 +2362,7 @@
       },
       {
         id: "open-studio-dot",
-        label: "Mở Cowork & Lưu Vân Dot (Memory + Tác vụ nền)",
+        label: "Mở Cowork & Roloc Dot (Memory + Tác vụ nền)",
         state: "24/7",
         keywords: "cowork dot memory nhiem vu nen",
         run: () => openStudio("dot"),
@@ -2485,7 +2485,7 @@
       },
       {
         id: "logout",
-        label: "Khóa phiên đăng nhập Lưu Vân AI",
+        label: "Khóa phiên đăng nhập Roloc AI",
         state: "Bảo mật",
         keywords: "lock logout khoa dang xuat",
         run: async () => {
@@ -2619,7 +2619,7 @@
         }
         els.authKeyInput.value = "";
         showAuthOverlay(false, true);
-        toast("Đã mở khóa Lưu Vân AI", "ok");
+        toast("Đã mở khóa Roloc AI", "ok");
         await refreshHealth();
         refreshSkills();
         refreshSessionContext();

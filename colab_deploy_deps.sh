@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Luu Van AI — NVIDIA A100-SXM4-80GB Max Power Ollama & Tool Dependencies Setup
+# Roloc AI — NVIDIA A100-SXM4-80GB Max Power Ollama & Tool Dependencies Setup
 # Tuned for huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL (63 GB Q8 MoE) on 80 GB VRAM / 167 GB RAM.
 
 OLLAMA_HOST="${OLLAMA_HOST:-127.0.0.1:11434}"

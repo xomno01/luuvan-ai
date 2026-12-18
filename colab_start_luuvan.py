@@ -1,4 +1,4 @@
-"""Launch or re-register Luu Van AI stack (Ollama A100 + Server + Tunnel + Watchdog)."""
+"""Launch or re-register Roloc AI stack (Ollama A100 + Server + Tunnel + Watchdog)."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ DEPLOY_SCRIPT = Path("/content/deploy_luuvan_deps.sh")
 WATCHDOG_SCRIPT = Path("/content/watchdog_luuvan.py")
 WATCHDOG_PID_FILE = Path("/content/watchdog.pid")
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
-USER_AGENT = "LuuVanAI-Colab-Agent/1.0"
+USER_AGENT = "RolocAI-Colab-Agent/1.0"
 
 
 def detect_gpu_label() -> str:
@@ -195,7 +195,7 @@ def ensure_ollama_ready(force_restart: bool = False) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Start Luu Van AI backend + watchdog on Colab.")
+    parser = argparse.ArgumentParser(description="Start Roloc AI backend + watchdog on Colab.")
     parser.add_argument(
         "--register-only",
         action="store_true",

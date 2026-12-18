@@ -1,4 +1,4 @@
-"""Progressive Disclosure Skill Registry, Slash Router & SSRF-Safe GitHub Importer for Luu Van AI."""
+"""Progressive Disclosure Skill Registry, Slash Router & SSRF-Safe GitHub Importer for Roloc AI."""
 
 from __future__ import annotations
 
@@ -1061,7 +1061,7 @@ def _fetch_github_markdown(url: str) -> tuple[str, str, str]:
                     path,
                     headers={
                         "Host": host,
-                        "User-Agent": "LuuVanAI-SkillImporter/1.0",
+                        "User-Agent": "RolocAI-SkillImporter/1.0",
                         "Accept": "text/markdown,text/plain;q=0.9,*/*;q=0.5",
                         "Connection": "close",
                     },

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Lưu Vân AI</title>
-  <meta name="description" content="Lưu Vân AI, bàn làm việc AI tự host trên GPU riêng NVIDIA A100 80 GB với IDE CodeMirror, Canvas trực tiếp và trình duyệt tự động.">
+  <title>Roloc AI</title>
+  <meta name="description" content="Roloc AI, bàn làm việc AI tự host trên GPU riêng NVIDIA A100 80 GB với IDE CodeMirror, Canvas trực tiếp và trình duyệt tự động.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none'%3E%3Crect width='48' height='48' rx='8' fill='%230b0f14'/%3E%3Cpath d='M24 8L38 16V32L24 40L10 32V16L24 8Z' stroke='%23c8f542' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M17 25.5C17 22.8 19.1 20.6 21.7 20.6C22.7 19 24.4 18 26.4 18C29.4 18 31.8 20.3 32 23.2C33.5 23.7 34.6 25.1 34.6 26.7C34.6 28.8 32.9 30.4 30.8 30.4H19.9C18.3 30.4 17 29.1 17 27.5V25.5Z' fill='%23eef3f7' fill-opacity='0.92'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,7 +17,7 @@
   <canvas id="vantageCanvas" class="vantage-canvas" aria-hidden="true"></canvas>
 
   <!-- Architectural Lock Screen -->
-  <section id="authOverlay" class="auth-overlay" aria-label="Đăng nhập Lưu Vân AI" hidden>
+  <section id="authOverlay" class="auth-overlay" aria-label="Đăng nhập Roloc AI" hidden>
     <div id="authCard" class="auth-sheet ticks">
       <div class="auth-brand">
         <div class="crest-frame crest-frame-lg" aria-hidden="true">
@@ -26,7 +26,7 @@
             <path d="M16 25.5C16 22.4 18.4 20 21.4 20C22.4 18.2 24.4 17 26.7 17C30.1 17 32.8 19.6 33 22.9C34.8 23.4 36 25 36 26.8C36 29.1 34.2 31 31.8 31H19.4C17.5 31 16 29.5 16 27.6V25.5Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
           </svg>
         </div>
-        <h2 class="auth-title">Lưu Vân AI</h2>
+        <h2 class="auth-title">Roloc AI</h2>
         <p id="authHostLabel" class="auth-host-line" role="status">Host local / NVIDIA A100 80 GB</p>
         <p class="auth-sub">Nhập mã truy cập riêng để mở bàn làm việc AI trên phần cứng cục bộ.</p>
       </div>
@@ -50,11 +50,11 @@
             <rect x="3" y="11" width="18" height="11" rx="2"/>
             <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
           </svg>
-          <span>Mở khóa Lưu Vân AI</span>
+          <span>Mở khóa Roloc AI</span>
         </button>
       </form>
 
-      <p class="auth-foot">Lưu Vân AI vận hành trực tiếp trên GPU riêng, lịch sử lưu cục bộ trên trình duyệt.</p>
+      <p class="auth-foot">Roloc AI vận hành trực tiếp trên GPU riêng, lịch sử lưu cục bộ trên trình duyệt.</p>
     </div>
   </section>
 
@@ -62,7 +62,7 @@
   <div id="appShell" class="app-shell">
     <div id="sidebarScrim" class="overlay-scrim" hidden></div>
 
-    <aside id="sidebar" class="sidebar" hidden aria-label="Thanh điều hướng hội thoại Lưu Vân AI">
+    <aside id="sidebar" class="sidebar" hidden aria-label="Thanh điều hướng hội thoại Roloc AI">
       <div class="sidebar-head">
         <div class="brand-row">
           <div class="crest-frame" aria-hidden="true">
@@ -72,7 +72,7 @@
             </svg>
           </div>
           <div class="brand-meta">
-            <span class="brand-mark">Lưu Vân AI</span>
+            <span class="brand-mark">Roloc AI</span>
             <span class="brand-host">Host local / GPU riêng</span>
           </div>
         </div>
@@ -162,20 +162,20 @@
             </svg>
           </button>
           <div class="topbar-brand-group">
-            <h1 id="activeChatTitle" class="topbar-title">Lưu Vân AI</h1>
+            <h1 id="activeChatTitle" class="topbar-title">Roloc AI</h1>
             <span id="topbarHostChip" class="topbar-host-text" role="status">Host local / A100 80 GB</span>
           </div>
         </div>
 
         <div class="topbar-actions">
-          <div id="engineSwitchGroup" class="engine-switch" role="group" aria-label="Engine đang chạy trên GPU">
-            <button id="btnEngineQwen" type="button" class="engine-switch-btn" aria-pressed="false" hidden title="Qwen 4 35B UD-Q8_K_XL (100% GPU, 55.8 tok/s)">Qwen 4</button>
-            <button id="btnEngineDeepSeek" type="button" class="engine-switch-btn is-active" aria-pressed="true" disabled title="Khóa cố định DeepSeek-V4.1-Flash trên GPU để giữ nóng VRAM">DeepSeek V4.1</button>
+          <div id="engineSwitchGroup" class="engine-switch" role="group" aria-label="Chuyển đổi engine giữa Qwen 4 và DeepSeek V4.1">
+            <button id="btnEngineQwen" type="button" class="engine-switch-btn" aria-pressed="false" title="Chuyển GPU sang Qwen 4 35B (100% GPU, context 65K)">Qwen 4</button>
+            <button id="btnEngineDeepSeek" type="button" class="engine-switch-btn is-active" aria-pressed="true" title="DeepSeek-V4.1-Flash 748B Uncensored">DeepSeek V4.1</button>
           </div>
 
-          <div id="modelPickerWrap" class="model-picker" hidden>
+          <div id="modelPickerWrap" class="model-picker">
             <label for="modelSelect" class="visually-hidden">Chọn mô hình AI</label>
-            <select id="modelSelect" class="field-select model-select" disabled>
+            <select id="modelSelect" class="field-select model-select">
               <option value="deepseek-v4.1-flash-uncensored">deepseek-v4.1-flash-uncensored</option>
             </select>
           </div>
@@ -284,8 +284,8 @@
           </div>
 
           <main id="chatScroll" class="chat-scroll">
-            <section id="emptyHero" class="empty-hero" aria-label="Giới thiệu Lưu Vân AI">
-              <h2 class="hero-title">Lưu Vân AI</h2>
+            <section id="emptyHero" class="empty-hero" aria-label="Giới thiệu Roloc AI">
+              <h2 class="hero-title">Roloc AI</h2>
               <p class="hero-sub">Bàn làm việc AI tự host với IDE, Canvas và trình duyệt tự động.</p>
               <div id="heroScanHud" class="hero-intel-row" role="status">
                 <span id="heroHardwareText" class="hero-hw-line">Host local / A100 80 GB</span>
@@ -327,7 +327,7 @@
               <div id="imagePreviewList" class="image-preview-list" hidden></div>
               <div id="workspaceAttachList" class="ws-attach-list" hidden></div>
 
-              <label for="promptInput" class="visually-hidden">Nhập tin nhắn cho Lưu Vân AI</label>
+              <label for="promptInput" class="visually-hidden">Nhập tin nhắn cho Roloc AI</label>
               <textarea id="promptInput" rows="2" class="composer-input" placeholder="Gõ / để chọn kỹ năng, giao việc code hoặc kéo thả tệp…"></textarea>
 
               <div class="composer-toolbar">
@@ -669,7 +669,7 @@
 
               <div class="canvas-viewport-wrap">
                 <div id="canvasFrameBox" class="canvas-frame-box">
-                  <iframe id="canvasFrame" class="canvas-iframe" title="Lưu Vân Canvas Sandbox Preview" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe>
+                  <iframe id="canvasFrame" class="canvas-iframe" title="Roloc Canvas Sandbox Preview" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe>
                 </div>
                 <div id="canvasArtifacts" class="canvas-artifacts" hidden></div>
               </div>
@@ -751,10 +751,10 @@
             </section>
 
             <!-- Panel 4: Cowork Memory & Always-On Dot Background Tasks -->
-            <section id="panelStudioDot" class="studio-panel" aria-label="Cowork và Lưu Vân Dot chạy nền" hidden>
+            <section id="panelStudioDot" class="studio-panel" aria-label="Cowork và Roloc Dot chạy nền" hidden>
               <div class="dot-scroll">
                 <div class="dot-section">
-                  <div class="dot-section-title">Chỉ dẫn tự chủ Lưu Vân Dot</div>
+                  <div class="dot-section-title">Chỉ dẫn tự chủ Roloc Dot</div>
                   <label for="dotCustomInstr" class="visually-hidden">Chỉ dẫn mặc định cho Dot</label>
                   <textarea id="dotCustomInstr" rows="2" class="field-textarea" placeholder="Ví dụ: Khi viết web luôn ưu tiên hiệu ứng mượt, chạy test rồi báo cáo gọn."></textarea>
                   <div class="dot-row-inline">
@@ -1123,7 +1123,7 @@
   </aside>
 
   <!-- Instant Command Palette (Ctrl+K / Cmd+K) -->
-  <div id="cmdPalette" class="cmd-backdrop" role="dialog" aria-modal="true" aria-label="Bảng lệnh nhanh Lưu Vân AI" hidden>
+  <div id="cmdPalette" class="cmd-backdrop" role="dialog" aria-modal="true" aria-label="Bảng lệnh nhanh Roloc AI" hidden>
     <div class="cmd-modal">
       <div class="cmd-search-bar">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

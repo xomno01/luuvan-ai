@@ -1,4 +1,4 @@
-"""Turnkey Colab G4 (RTX PRO 6000 96 GB) / A100 Bootstrap Installer for Luu Van AI v7.0."""
+"""Turnkey Colab G4 (RTX PRO 6000 96 GB) / A100 Bootstrap Installer for Roloc AI v7.0."""
 
 from __future__ import annotations
 
@@ -205,7 +205,7 @@ def ensure_llama_cpp(base: Path) -> Path:
 
     target_dir.mkdir(parents=True, exist_ok=True)
     api_url = f"https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/{LLAMA_TAG}"
-    req = urllib.request.Request(api_url, headers={"User-Agent": "LuuVanAI-Bootstrap/1.0"})
+    req = urllib.request.Request(api_url, headers={"User-Agent": "RolocAI-Bootstrap/1.0"})
     release = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8"))
     assets = {str(a.get("name") or ""): str(a.get("browser_download_url") or "") for a in (release.get("assets") or [])}
 
@@ -240,7 +240,7 @@ def ensure_llama_cpp(base: Path) -> Path:
 def _fetch_expected_shard_sizes() -> dict[str, int]:
     """Fetch exact per-shard byte sizes from HuggingFace API (shard 1 is only 5.78 MB metadata)."""
     api_url = f"https://huggingface.co/api/models/{DEEPSEEK_REPO}?blobs=true"
-    req = urllib.request.Request(api_url, headers={"User-Agent": "LuuVanAI-Bootstrap/1.0"})
+    req = urllib.request.Request(api_url, headers={"User-Agent": "RolocAI-Bootstrap/1.0"})
     try:
         data = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8"))
         sizes: dict[str, int] = {}
@@ -370,7 +370,7 @@ def ensure_deepseek_lora(ds_dir: Path) -> Path:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Bootstrap Luu Van AI v7.0 on Colab G4 / A100.")
+    parser = argparse.ArgumentParser(description="Bootstrap Roloc AI v7.0 on Colab G4 / A100.")
     parser.add_argument("--skip-deepseek", action="store_true", help="Install Ollama + Qwen 4 only without downloading 208 GiB DeepSeek shards.")
     parser.add_argument("--start", action="store_true", help="Run /content/luuvan-ai/colab_start_luuvan.py at the end.")
     args = parser.parse_args()

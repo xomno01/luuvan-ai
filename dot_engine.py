@@ -17,7 +17,7 @@ MAX_RUNS_PER_TASK = 10
 SCHEDULER_POLL_SEC = 15.0
 
 DEFAULT_CONFIG = {
-    "name": "Lưu Vân Dot",
+    "name": "Roloc Dot",
     "persona": "Trợ lý AI tự chủ chạy 24/7 trên GPU riêng NVIDIA A100 80 GB",
     "autonomy_mode": "auto",
     "custom_instructions": "",

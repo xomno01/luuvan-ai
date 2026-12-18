@@ -1,4 +1,4 @@
-"""Selectable 1-Agent / 2-Agent / 3-Agent & 5-Level Effort Engine for Luu Van AI v7.1."""
+"""Selectable 1-Agent / 2-Agent / 3-Agent & 5-Level Effort Engine for Roloc AI v7.1."""
 
 from __future__ import annotations
 

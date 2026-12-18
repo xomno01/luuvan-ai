@@ -2,7 +2,7 @@
   "use strict";
 
   /**
-   * LuuVanLidar — 60 FPS GPU-accelerated WebGL2/WebGL1 3D LiDAR Point-Cloud Engine
+   * RolocLidar — 60 FPS GPU-accelerated WebGL2/WebGL1 3D LiDAR Point-Cloud Engine
    * with 3D Curl-Vortex Digital Dust Morphing, Sweeping Volumetric Scan Plane,
    * Interactive 3D Magnetic Voxel Crystallization, and Trailing 3D Perspective Cubes.
    *

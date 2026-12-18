@@ -1,4 +1,4 @@
-"""Google Harness2 Core for Luu Van AI: In-Loop Hooks, Per-Domain Experience Library & Propose-Probe-Compose."""
+"""Google Harness2 Core for Roloc AI: In-Loop Hooks, Per-Domain Experience Library & Propose-Probe-Compose."""
 
 from __future__ import annotations
 

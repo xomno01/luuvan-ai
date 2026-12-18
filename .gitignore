@@ -12,6 +12,7 @@ __pycache__/
 *$py.class
 .hallmark/
 public/.hallmark/
+public/shield/.hallmark/
 _local_data/
 _local_workspaces/
 *.pem

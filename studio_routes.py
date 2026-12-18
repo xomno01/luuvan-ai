@@ -1,4 +1,4 @@
-"""Authenticated REST routes and Dot background turn runner for Luu Van Studio v2.0."""
+"""Authenticated REST routes and Dot background turn runner for Roloc Studio v2.0."""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def run_dot_background_task(
     expanded = expand_tools_enabled([str(x) for x in raw_tools])
     ollama_tools = get_tools_for_ollama(expanded)
     sys_prompt = build_tool_system_prompt(expanded, gpu_label, workspace_id="default") if ollama_tools else (
-        f"Bạn là Lưu Vân Dot chạy nền 24/7 trên GPU riêng ({gpu_label}). Trả lời trực diện, đầy đủ bằng tiếng Việt."
+        f"Bạn là Roloc Dot chạy nền 24/7 trên GPU riêng ({gpu_label}). Trả lời trực diện, đầy đủ bằng tiếng Việt."
     )
     messages: list[dict] = [
         {"role": "system", "content": sys_prompt},

@@ -1,4 +1,4 @@
-"""Multi-file Workspace IDE, Live Canvas Bundler & Sandboxed Runner for Luu Van AI."""
+"""Multi-file Workspace IDE, Live Canvas Bundler & Sandboxed Runner for Roloc AI."""
 
 from __future__ import annotations
 
@@ -59,13 +59,13 @@ _STARTER_FILES = {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Lưu Vân Studio Canvas</title>
+  <title>Roloc Studio Canvas</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <main class="stage">
     <div class="badge">Live Sandbox · GPU A100 IDE</div>
-    <h1>Lưu Vân AI Canvas</h1>
+    <h1>Roloc AI Canvas</h1>
     <p>Yêu cầu AI viết web app, game 2D, biểu đồ dữ liệu hoặc sửa mã trực tiếp bên đây và bấm Chạy ngay.</p>
     <div class="counter-row">
       <button id="btnTap" type="button">Thử tương tác (+1)</button>
@@ -1371,9 +1371,9 @@ def git_command(ws_id: str, op: str, args: list[str] | str | None = None) -> dic
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_TERMINAL_PROMPT": "0",
-        "GIT_AUTHOR_NAME": "Luu Van AI",
+        "GIT_AUTHOR_NAME": "Roloc AI",
         "GIT_AUTHOR_EMAIL": "ai@luuvan.local",
-        "GIT_COMMITTER_NAME": "Luu Van AI",
+        "GIT_COMMITTER_NAME": "Roloc AI",
         "GIT_COMMITTER_EMAIL": "ai@luuvan.local",
     })
     if os.name == "posix":

@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Roloc Context Shield: Trạm kiểm soát ngữ cảnh</title>
+  <meta name="description" content="Công cụ độc lập bảo toàn ngữ cảnh, chống tràn cửa sổ và truy hồi dữ liệu SQLite FTS5 cho Roloc AI." />
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="dashboard.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-wrap">
+        <h1 class="brand-title">Roloc Context Shield</h1>
+        <p class="brand-sub" id="upstreamReadout">Bảo toàn ngữ cảnh và kho lưu trữ SQLite FTS5 chạy trực tiếp trên server Roloc AI.</p>
+      </div>
+      <div class="topbar-actions">
+        <a class="btn" href="/">Về Roloc AI</a>
+        <button type="button" class="btn" id="btnRefresh">Làm mới dữ liệu</button>
+        <a class="btn btn-primary" id="btnExportHeader" href="#workbench">Xuất bàn giao</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-shell">
+    <section aria-label="Thông số hệ thống" class="metrics-strip">
+      <div class="metric-cell">
+        <span class="metric-label">Mô hình đang chạy</span>
+        <span class="metric-val metric-val-mono" id="statModel">auto</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">Giới hạn ngữ cảnh</span>
+        <span class="metric-val" id="statNCtx">24,576</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">Lần nén bảo toàn</span>
+        <span class="metric-val" id="statCompactions">0</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">Chặn tràn HTTP 400</span>
+        <span class="metric-val" id="statOverflows">0</span>
+      </div>
+    </section>
+
+    <div id="globalError" class="status-banner status-banner-error hidden" role="alert"></div>
+
+    <div class="workbench" id="workbench">
+      <section class="pane" aria-labelledby="ledgerHeading">
+        <div class="pane-head">
+          <h2 class="pane-title" id="ledgerHeading">Danh sách phiên</h2>
+          <span class="muted-note" id="sessionCount">0 phiên</span>
+        </div>
+
+        <div id="sessionsLoading" class="status-banner">Đang đọc dữ liệu phiên từ SQLite vault.</div>
+        <div id="sessionsEmpty" class="status-banner hidden">
+          Chưa có phiên nào được ghi nhận. Trỏ OpenCode hoặc Codex về cổng proxy cục bộ của công cụ này rồi gửi yêu cầu đầu tiên.
+        </div>
+        <div id="sessionsTableWrap" class="table-scroll hidden">
+          <table class="session-table">
+            <thead>
+              <tr>
+                <th>Phiên</th>
+                <th>Ngữ cảnh</th>
+                <th>Đã nén</th>
+              </tr>
+            </thead>
+            <tbody id="sessionsTbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="pane" aria-labelledby="detailHeading">
+        <div class="pane-head">
+          <h2 class="pane-title" id="detailHeading">Chi tiết kho ngữ cảnh</h2>
+          <a id="btnExportMd" class="btn hidden" href="#">Tải Markdown bàn giao</a>
+        </div>
+
+        <div id="detailEmpty" class="status-banner">
+          Chọn một phiên ở cột trái để kiểm tra ràng buộc đã ghim, tìm kiếm FTS5 trong kho lưu trữ và xem nguyên văn các phần đã nén.
+        </div>
+
+        <div id="detailContent" class="hidden">
+          <div class="section-block section-block-first">
+            <div class="section-head">
+              <h3 class="pane-title" id="activeSessionTitle">Phiên đang chọn</h3>
+              <span class="muted-note" id="activeBudgetText">Ngưỡng an toàn</span>
+            </div>
+            <div class="budget-meter" aria-label="Mức tiêu thụ ngân sách ngữ cảnh">
+              <div class="budget-fill" id="budgetFill"></div>
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-head">
+              <h3 class="pane-title">Ràng buộc và sự thật đã ghim</h3>
+              <span class="muted-note" id="anchorCount">0 mục</span>
+            </div>
+            <form class="inline-form" id="pinForm">
+              <select class="select-field" id="pinCategory" aria-label="Loại neo dữ liệu">
+                <option value="constraint">Ràng buộc</option>
+                <option value="goal">Mục tiêu</option>
+                <option value="decision">Quyết định</option>
+                <option value="file">Tệp quan trọng</option>
+              </select>
+              <input class="input-field input-grow" id="pinText" type="text" placeholder="Nhập ràng buộc hoặc quyết định cần giữ cố định..." required />
+              <button class="btn btn-primary" type="submit" id="btnPinSubmit">Ghim vào phiên</button>
+            </form>
+            <p class="status-note" id="pinFeedback" role="status"></p>
+            <ul class="item-list" id="anchorsList"></ul>
+          </div>
+
+          <div class="section-block">
+            <div class="section-head">
+              <h3 class="pane-title">Tìm kiếm kho lưu trữ nguyên văn (FTS5)</h3>
+              <span class="muted-note" id="artifactCount">0 tệp lưu trữ</span>
+            </div>
+            <form class="inline-form" id="searchForm">
+              <input class="input-field input-grow" id="searchQuery" type="search" placeholder="Nhập tên hàm, đường dẫn tệp, lỗi hoặc mã ctx_art_..." required />
+              <button class="btn" type="submit">Truy hồi</button>
+            </form>
+            <ul class="item-list" id="searchResults"></ul>
+            <ul class="item-list" id="artifactsList"></ul>
+            <pre class="mono-box hidden" id="artifactViewer"></pre>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="dashboard.js" defer></script>
+</body>
+</html>
