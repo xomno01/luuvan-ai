@@ -6,11 +6,12 @@
   let autonomyMode = "auto";
   let pendingApprovalId = "";
   let taskPollTimer = null;
+  let planDismissedByUser = false;
   const els = {};
 
   function bindDom() {
     const ids = [
-      "coworkPlanDock", "coworkPlanGoal", "coworkPlanMeta", "coworkPlanSteps",
+      "coworkPlanDock", "coworkPlanGoal", "coworkPlanMeta", "coworkPlanSteps", "btnCloseCoworkPlan",
       "approvalDock", "approvalText", "btnApproveAction", "btnDenyAction",
       "btnAutonomyToggle", "dotCustomInstr", "btnSaveDotConfig",
       "memForm", "memKeyInput", "memValInput", "dotMemoryList",
@@ -28,12 +29,17 @@
   }
 
   function applyPlanEvent(ev) {
-    if (!ev || !els.coworkPlanDock || !els.coworkPlanSteps) return;
-    const steps = Array.isArray(ev.steps) ? ev.steps : [];
-    if (!steps.length) {
-      els.coworkPlanDock.hidden = true;
+    if (!ev || ev.clear === true) {
+      clearPlan();
       return;
     }
+    if (!els.coworkPlanDock || !els.coworkPlanSteps) return;
+    const steps = Array.isArray(ev.steps) ? ev.steps : [];
+    if (!steps.length) {
+      clearPlan({ keepDismiss: true });
+      return;
+    }
+    if (planDismissedByUser) return;
     const md = MD();
     const esc = md ? md.escapeHtml : (s) => String(s);
     const done = steps.filter((s) => s.status === "done").length;
@@ -48,8 +54,21 @@
       .join("");
   }
 
-  function clearPlan() {
+  function clearPlan(opts = {}) {
     if (els.coworkPlanDock) els.coworkPlanDock.hidden = true;
+    if (els.coworkPlanSteps) els.coworkPlanSteps.innerHTML = "";
+    if (els.coworkPlanMeta) els.coworkPlanMeta.textContent = "0/0 bước";
+    if (els.coworkPlanGoal) els.coworkPlanGoal.textContent = "Kế hoạch Cowork";
+    if (opts.dismissByUser) {
+      planDismissedByUser = true;
+    } else if (!opts.keepDismiss) {
+      planDismissedByUser = false;
+    }
+  }
+
+  function clearApproval() {
+    pendingApprovalId = "";
+    if (els.approvalDock) els.approvalDock.hidden = true;
   }
 
   function showApproval(ev) {
@@ -181,6 +200,7 @@
       }
     });
 
+    els.btnCloseCoworkPlan?.addEventListener("click", () => clearPlan({ dismissByUser: true }));
     els.btnApproveAction?.addEventListener("click", () => resolveApproval(true));
     els.btnDenyAction?.addEventListener("click", () => resolveApproval(false));
 
@@ -270,6 +290,7 @@
     refreshAll,
     applyPlanEvent,
     clearPlan,
+    clearApproval,
     showApproval,
     loadMemories,
     getAutonomyMode: () => autonomyMode,

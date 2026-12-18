@@ -1030,6 +1030,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         rounds_used = 0
         prompt_tokens_total = 0
         preamble_sent = False
+        plan_touched = False
 
         for round_idx in range(max_rounds + 1):
             rounds_used = round_idx
@@ -1191,6 +1192,8 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                         session_id,
                         hook_tracker,
                     )
+                    if fn_name == "plan_update" or res.get("plan_event"):
+                        plan_touched = True
                     if emit_sse_events:
                         self._emit_tool_side_events(call_id, fn_name, fn_args, res, session_id)
                     working.append(
@@ -1213,6 +1216,7 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             "eval_count": int(last_done_chunk.get("eval_count") or 0),
             "eval_duration": int(last_done_chunk.get("eval_duration") or 0),
             "tool_rounds": rounds_used,
+            "plan_touched": plan_touched,
         }
 
     def _handle_web_stream(self) -> None:
@@ -1510,6 +1514,8 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                 # Stream winning response smoothly in chunks
                 for idx in range(0, len(ans), 96):
                     self._write_sse({"message": {"role": "assistant", "content": ans[idx : idx + 96]}, "done": False})
+                if context_engine.clear_plan_state(session_id).get("cleared"):
+                    self._write_sse({"type": "plan_clear"})
                 self._write_sse(
                     {
                         "done": True,
@@ -1588,6 +1594,8 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                 )
             if not headers_sent:
                 _preamble_once(False)
+            if context_engine.clear_plan_state(session_id).get("cleared") or rollout.get("plan_touched"):
+                self._write_sse({"type": "plan_clear"})
             final_chunk = dict(rollout.get("last_done_chunk") or {})
             final_chunk["done"] = True
             final_chunk["tool_rounds"] = int(rollout.get("tool_rounds") or 0)

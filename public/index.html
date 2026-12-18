@@ -303,8 +303,15 @@
           <div id="composerDock" class="composer-dock">
             <div id="coworkPlanDock" class="cowork-plan-dock" hidden>
               <div class="cowork-plan-head">
-                <span id="coworkPlanGoal">Kế hoạch Cowork</span>
-                <span id="coworkPlanMeta" class="num">0/0 bước</span>
+                <span id="coworkPlanGoal" class="cowork-plan-goal">Kế hoạch Cowork</span>
+                <div class="cowork-plan-head-right">
+                  <span id="coworkPlanMeta" class="num">0/0 bước</span>
+                  <button id="btnCloseCoworkPlan" type="button" class="cowork-plan-close" aria-label="Đóng khung kế hoạch" title="Đóng khung kế hoạch">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M18 6 6 18M6 6l12 12"/>
+                    </svg>
+                  </button>
+                </div>
               </div>
               <div id="coworkPlanSteps" class="cowork-plan-steps"></div>
             </div>

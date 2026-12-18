@@ -260,6 +260,22 @@ def update_plan_state(sid: str, goal: str, steps: list) -> dict:
     return out
 
 
+def clear_plan_state(sid: str) -> dict:
+    """Clear active_plan and active_goal from the session ledger after a turn completes."""
+    safe_sid = validate_session_id(sid)
+    with _STORE_LOCK:
+        if not _session_path(safe_sid).is_file():
+            return {"ok": True, "cleared": False}
+        state = _read_ledger_locked(safe_sid)
+        if not (state.get("active_plan") or state.get("active_goal")):
+            return {"ok": True, "cleared": False}
+        state["active_plan"] = []
+        state["active_goal"] = ""
+        state["updated_at"] = _utc_iso()
+        _write_ledger_atomic_locked(safe_sid, state)
+    return {"ok": True, "cleared": True}
+
+
 def delete_session(sid: str) -> dict:
     """Delete a persisted session ledger file."""
     safe_sid = validate_session_id(sid)

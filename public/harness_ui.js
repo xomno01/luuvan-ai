@@ -515,7 +515,7 @@
     const rows = phases
       .map((p) => {
         const isDone = p.status === "done";
-        const cls = isDone ? "is-done" : "is-running";
+        const cls = isDone ? "is-done" : p.status === "stopped" ? "is-stopped" : "is-running";
         return `<div class="harness-phase-item ${cls}">` +
           `<span class="harness-phase-dot" aria-hidden="true"></span>` +
           `<span class="harness-phase-title">${esc(p.title || p.phase || "")}</span>` +
@@ -540,8 +540,9 @@
     }
     const modeLabel = team.mode === "multi_2" ? "2 Agents Phối hợp" : "Hội đồng 3 Agents";
     const execHint = team.parallel ? "Chạy song song" : "Chạy tuần tự";
+    const synthCls = team.completed ? "is-done" : "is-synth";
     const synthRow = team.synthTitle
-      ? `<div class="agent-member-row is-synth">` +
+      ? `<div class="agent-member-row ${synthCls}">` +
           `<span class="harness-phase-dot" aria-hidden="true"></span>` +
           `<span class="agent-member-role">${esc(team.synthTitle)}</span>` +
         `</div>`

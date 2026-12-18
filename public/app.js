@@ -1411,6 +1411,10 @@
   }
 
   function renderAll(chat, animateMorph = false, syncServer = true) {
+    if (!state.abortController && DOT()) {
+      DOT().clearPlan();
+      DOT().clearApproval();
+    }
     renderChatList();
     renderMessages(chat, animateMorph);
     state.contextMeta = null;
@@ -1761,6 +1765,10 @@
     if (locked) {
       closeDrawers(true);
       closeCommandPalette();
+      if (DOT()) {
+        DOT().clearPlan();
+        DOT().clearApproval();
+      }
       els.authOverlay.classList.remove("is-unlocking");
       els.authOverlay.hidden = false;
       els.appShell.hidden = true;
@@ -1986,9 +1994,14 @@
       },
     };
 
+    if (DOT()) {
+      DOT().clearPlan();
+      DOT().clearApproval();
+    }
     state.abortController = new AbortController();
     setStreamingUi(true);
     const thinkStartMs = performance.now();
+    let streamAbortedOrErrored = false;
 
     try {
       const resp = await fetch("/api/chat/stream", {
@@ -1999,11 +2012,13 @@
       });
 
       if (resp.status === 401) {
+        streamAbortedOrErrored = true;
         showAuthOverlay(true);
         return;
       }
 
       if (!resp.ok || !resp.body) {
+        streamAbortedOrErrored = true;
         let errTxt = `HTTP ${resp.status}`;
         try {
           const j = await resp.json();
@@ -2130,6 +2145,11 @@
 
             if (chunk.type === "plan_update") {
               if (DOT()) DOT().applyPlanEvent(chunk);
+              continue;
+            }
+
+            if (chunk.type === "plan_clear") {
+              if (DOT()) DOT().clearPlan();
               continue;
             }
 
@@ -2279,6 +2299,7 @@
         }
       }
     } catch (err) {
+      streamAbortedOrErrored = true;
       if (err && err.name === "AbortError") {
         if (!assistantMsg.content && !assistantMsg.thinking) {
           assistantMsg.content = "(Đã dừng phản hồi theo yêu cầu)";
@@ -2297,6 +2318,25 @@
           t.summary = "Đã dừng giữa chừng";
         }
       }
+      if (Array.isArray(assistantMsg.harnessPhases)) {
+        for (const p of assistantMsg.harnessPhases) {
+          if (p && p.status === "running") {
+            p.status = streamAbortedOrErrored ? "stopped" : "done";
+          }
+        }
+      }
+      if (assistantMsg.agentTeam && Array.isArray(assistantMsg.agentTeam.agents)) {
+        for (const ag of assistantMsg.agentTeam.agents) {
+          if (ag && (ag.status === "running" || ag.status === "pending")) {
+            ag.status = streamAbortedOrErrored ? "error" : "done";
+          }
+        }
+        assistantMsg.agentTeam.completed = true;
+      }
+      if (DOT()) {
+        DOT().clearPlan();
+        DOT().clearApproval();
+      }
       state.abortController = null;
       setStreamingUi(false);
       renderMessages(chat);
@@ -2307,6 +2347,10 @@
 
   function startNewChat() {
     if (state.abortController) return;
+    if (DOT()) {
+      DOT().clearPlan();
+      DOT().clearApproval();
+    }
     state.activeChatId = null;
     state.confirmDeleteId = null;
     state.openAccordionKeys.clear();

@@ -1002,6 +1002,42 @@
   margin-bottom: var(--space-2xs);
 }
 
+.cowork-plan-goal {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.cowork-plan-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+}
+
+.cowork-plan-close {
+  width: var(--space-lg);
+  height: var(--space-lg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--rule-hair) solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: background var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+
+.cowork-plan-close:hover {
+  background: var(--color-paper-3);
+  color: var(--color-ink);
+}
+
+.cowork-plan-close:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
 .cowork-plan-steps {
   display: flex;
   flex-wrap: wrap;
@@ -1023,6 +1059,10 @@
 
 .cowork-step.is-done {
   color: var(--color-live);
+}
+
+.cowork-step.is-failed {
+  color: var(--color-danger);
 }
 
 .approval-dock {
