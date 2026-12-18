@@ -87,8 +87,9 @@
     chats: [],
     activeChatId: null,
     models: [],
-    selectedModel: "",
-    defaultModel: "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL",
+    selectedModel: "deepseek-v4.1-flash-uncensored",
+    defaultModel: "deepseek-v4.1-flash-uncensored",
+    deepseekLocked: true,
     health: null,
     prefs: { ...DEFAULT_PREFS },
     pendingImages: [],
@@ -152,6 +153,7 @@
     workspace: document.getElementById("workspace"),
     activeChatTitle: document.getElementById("activeChatTitle"),
     topbarHostChip: document.getElementById("topbarHostChip"),
+    modelPickerWrap: document.getElementById("modelPickerWrap"),
     modelSelect: document.getElementById("modelSelect"),
     btnCommandPalette: document.getElementById("btnCommandPalette"),
     btnToggleStudio: document.getElementById("btnToggleStudio"),
@@ -1364,7 +1366,11 @@
     if (typeof s.num_predict === "number") state.prefs.num_predict = s.num_predict;
     if (typeof s.think === "boolean") state.prefs.think = s.think;
     syncToolControlsUi();
-    if (chat.model && state.models.some((m) => m.name === chat.model)) {
+    if (state.deepseekLocked) {
+      state.selectedModel = state.defaultModel || "deepseek-v4.1-flash-uncensored";
+      if (els.modelSelect) els.modelSelect.value = state.selectedModel;
+      updateShareFields();
+    } else if (chat.model && state.models.some((m) => m.name === chat.model)) {
       state.selectedModel = chat.model;
       els.modelSelect.value = chat.model;
       updateShareFields();
@@ -1672,14 +1678,22 @@
 
     const models = Array.isArray(health.models) ? health.models : [];
     state.models = models;
+    const dsLocked = Boolean(health.engine_status && health.engine_status.deepseek_locked);
+    state.deepseekLocked = dsLocked;
+    if (els.modelPickerWrap) {
+      els.modelPickerWrap.hidden = dsLocked;
+    }
     if (!models.length) {
       els.modelSelect.innerHTML = `<option value="">Chưa có mô hình khả dụng</option>`;
+      els.modelSelect.disabled = dsLocked;
       updateShareFields();
       return;
     }
 
     const preferred = models.find((m) => m.name === state.defaultModel);
-    if (!state.selectedModel || !models.some((m) => m.name === state.selectedModel)) {
+    if (dsLocked) {
+      state.selectedModel = preferred ? preferred.name : (state.defaultModel || models[0].name);
+    } else if (!state.selectedModel || !models.some((m) => m.name === state.selectedModel)) {
       state.selectedModel = preferred ? preferred.name : models[0].name;
     }
 
@@ -1690,6 +1704,7 @@
       })
       .join("");
     els.modelSelect.value = state.selectedModel;
+    els.modelSelect.disabled = dsLocked || Boolean(state.abortController);
     updateShareFields();
   }
 
@@ -1878,7 +1893,7 @@
     els.btnSend.hidden = isStreaming;
     els.btnSend.disabled = isStreaming;
     els.btnStop.hidden = !isStreaming;
-    els.modelSelect.disabled = isStreaming;
+    els.modelSelect.disabled = Boolean(state.deepseekLocked) || isStreaming;
     if (MOTION) {
       MOTION.setAuroraMode(isStreaming ? "streaming" : "idle");
     }

@@ -168,15 +168,15 @@
         </div>
 
         <div class="topbar-actions">
-          <div id="engineSwitchGroup" class="engine-switch" role="group" aria-label="Chọn Engine chạy trên GPU A100">
-            <button id="btnEngineQwen" type="button" class="engine-switch-btn is-active" aria-pressed="true" title="Qwen 4 35B UD-Q8_K_XL (100% GPU, 55.8 tok/s)">Qwen 4</button>
-            <button id="btnEngineDeepSeek" type="button" class="engine-switch-btn" aria-pressed="false" disabled title="DeepSeek-V4.1-Flash 748B Uncensored">DeepSeek V4.1</button>
+          <div id="engineSwitchGroup" class="engine-switch" role="group" aria-label="Engine đang chạy trên GPU">
+            <button id="btnEngineQwen" type="button" class="engine-switch-btn" aria-pressed="false" hidden title="Qwen 4 35B UD-Q8_K_XL (100% GPU, 55.8 tok/s)">Qwen 4</button>
+            <button id="btnEngineDeepSeek" type="button" class="engine-switch-btn is-active" aria-pressed="true" disabled title="Khóa cố định DeepSeek-V4.1-Flash trên GPU để giữ nóng VRAM">DeepSeek V4.1</button>
           </div>
 
-          <div class="model-picker">
+          <div id="modelPickerWrap" class="model-picker" hidden>
             <label for="modelSelect" class="visually-hidden">Chọn mô hình AI</label>
-            <select id="modelSelect" class="field-select model-select">
-              <option value="">Đang tải mô hình…</option>
+            <select id="modelSelect" class="field-select model-select" disabled>
+              <option value="deepseek-v4.1-flash-uncensored">deepseek-v4.1-flash-uncensored</option>
             </select>
           </div>
 

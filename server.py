@@ -514,7 +514,11 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             st_engine = engine_manager.read_engine_state(DEFAULT_MODEL).get("engine")
             use_ds_default = ds_healthy or (
                 engine_manager.is_deepseek_available()
-                and (st_engine == "deepseek" or engine_manager.get_default_engine() == "deepseek")
+                and (
+                    engine_manager.is_deepseek_locked()
+                    or st_engine == "deepseek"
+                    or engine_manager.get_default_engine() == "deepseek"
+                )
             )
             self._send_json(
                 200,
@@ -672,17 +676,21 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         engine_status = engine_manager.get_engine_status(self.ollama_host, self.ollama_port, DEFAULT_MODEL)
         harness_state = harness_engine.get_harness_state()
         ds_virtual = engine_manager.get_virtual_deepseek_model()
+        ds_locked = bool(engine_status.get("deepseek_locked"))
         active_default = (
             engine_manager.DEEPSEEK_MODEL_ID
-            if engine_status.get("active_engine") == "deepseek"
+            if (ds_locked or engine_status.get("active_engine") == "deepseek")
             else DEFAULT_MODEL
         )
         try:
             tags = fetch_ollama_json(self.ollama_host, self.ollama_port, "/api/tags")
             ps = fetch_ollama_json(self.ollama_host, self.ollama_port, "/api/ps")
-            models = list(tags.get("models") or [])
-            if ds_virtual and not any(engine_manager.is_deepseek_model(m.get("name")) for m in models):
-                models.append(ds_virtual)
+            if ds_locked:
+                models = [ds_virtual] if ds_virtual else []
+            else:
+                models = list(tags.get("models") or [])
+                if ds_virtual and not any(engine_manager.is_deepseek_model(m.get("name")) for m in models):
+                    models.append(ds_virtual)
             running = list(ps.get("models") or [])
             if engine_status.get("deepseek_healthy"):
                 running.insert(
@@ -1268,19 +1276,28 @@ class LuuVanHandler(BaseHTTPRequestHandler):
                     {"error": f"Hệ thống đang chuyển engine ({eng_st.get('phase')}). Vui lòng đợi hoàn tất."},
                 )
                 return
-            use_ds_req = engine_manager.is_deepseek_model(model)
-            if use_ds_req and not eng_st.get("deepseek_healthy"):
-                self._send_json(
-                    409,
-                    {"error": f"DeepSeek-V4.1 chưa được nạp lên {self.gpu_label}. Vui lòng bấm nút chuyển 'DeepSeek V4.1' trên thanh công cụ trước."},
-                )
-                return
-            if not use_ds_req and eng_st.get("deepseek_healthy"):
-                self._send_json(
-                    409,
-                    {"error": f"{self.gpu_label} đang nạp DeepSeek-V4.1. Hãy chuyển Engine về 'Qwen 4' trước khi gọi Qwen 4."},
-                )
-                return
+            if eng_st.get("deepseek_locked"):
+                model = engine_manager.DEEPSEEK_MODEL_ID
+                if not eng_st.get("deepseek_healthy"):
+                    self._send_json(
+                        409,
+                        {"error": f"DeepSeek-V4.1 đang được nạp vào {self.gpu_label}, vui lòng thử lại sau giây lát."},
+                    )
+                    return
+            else:
+                use_ds_req = engine_manager.is_deepseek_model(model)
+                if use_ds_req and not eng_st.get("deepseek_healthy"):
+                    self._send_json(
+                        409,
+                        {"error": f"DeepSeek-V4.1 chưa được nạp lên {self.gpu_label}. Vui lòng bấm nút chuyển 'DeepSeek V4.1' trên thanh công cụ trước."},
+                    )
+                    return
+                if not use_ds_req and eng_st.get("deepseek_healthy"):
+                    self._send_json(
+                        409,
+                        {"error": f"{self.gpu_label} đang nạp DeepSeek-V4.1. Hãy chuyển Engine về 'Qwen 4' trước khi gọi Qwen 4."},
+                    )
+                    return
 
         skill_routing = skills_engine.route_skills(
             clean_user_text or last_user_text,
@@ -1575,9 +1592,26 @@ class LuuVanHandler(BaseHTTPRequestHandler):
         if path not in ("/v1/models",) and not path.startswith("/v1/models/"):
             self._send_json(404, {"error": {"message": "Not found"}}, is_v1=True)
             return
+        ds_ok = engine_manager.is_deepseek_healthy(timeout=1.5)
+        ds_locked = bool(engine_manager.is_deepseek_locked() and (engine_manager.is_deepseek_available() or ds_ok))
+        if ds_locked:
+            ds_entry = {
+                "id": engine_manager.DEEPSEEK_MODEL_ID,
+                "object": "model",
+                "owned_by": "luuvan-ai-llama-cpp",
+            }
+            if path == "/v1/models":
+                self._send_json(200, {"object": "list", "data": [ds_entry]}, is_v1=True)
+                return
+            target = urllib.parse.unquote(path[len("/v1/models/"):].strip("/"))
+            if engine_manager.is_deepseek_model(target):
+                self._send_json(200, ds_entry, is_v1=True)
+            else:
+                self._send_json(404, {"error": {"message": f"The model '{target}' is locked to {engine_manager.DEEPSEEK_MODEL_ID}."}}, is_v1=True)
+            return
         try:
             data = fetch_ollama_json(self.ollama_host, self.ollama_port, path, timeout=5.0)
-            if path == "/v1/models" and engine_manager.is_deepseek_healthy(timeout=1.5):
+            if path == "/v1/models" and ds_ok:
                 items = list(data.get("data") or [])
                 if not any(engine_manager.is_deepseek_model(m.get("id")) for m in items if isinstance(m, dict)):
                     items.insert(
@@ -1610,7 +1644,9 @@ class LuuVanHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if not body.get("model"):
+        if engine_manager.is_deepseek_locked() and (engine_manager.is_deepseek_available() or engine_manager.is_deepseek_healthy(timeout=1.0)):
+            body["model"] = engine_manager.DEEPSEEK_MODEL_ID
+        elif not body.get("model"):
             body["model"] = DEFAULT_MODEL
         is_stream = bool(body.get("stream"))
         use_ds = engine_manager.is_deepseek_model(str(body.get("model") or ""))

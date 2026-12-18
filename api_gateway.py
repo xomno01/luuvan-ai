@@ -80,6 +80,25 @@ def send_protocol_error(
     handler._send_json(status, _err_payload(protocol, status, message, err_type), is_v1=True, extra_headers=hdrs)
 
 
+def _classify_upstream_error_type(status: int, message: str) -> str:
+    low = str(message or "").lower()
+    if status == 400 and any(
+        tok in low
+        for tok in (
+            "exceed_context_size",
+            "exceeds the available context size",
+            "context_length_exceeded",
+            "maximum context length",
+        )
+    ):
+        return "context_length_exceeded"
+    if status == 400:
+        return "invalid_request_error"
+    if status == 429:
+        return "rate_limit_error"
+    return "api_error"
+
+
 def _detect_protocol_from_path(path: str) -> str:
     if path.startswith("/v1beta/"):
         return "gemini"
@@ -101,6 +120,11 @@ def resolve_api_model(
         return "", False, (409, f"Engine is currently switching ({eng_st.get('phase')}). Please retry shortly.")
 
     ds_ok = bool(eng_st.get("deepseek_healthy"))
+    if eng_st.get("deepseek_locked"):
+        if not ds_ok:
+            return "", False, (503, f"DeepSeek-V4.1 is warming up on {gpu_label}. Please retry shortly.")
+        return engine_manager.DEEPSEEK_MODEL_ID, True, None
+
     active_id = engine_manager.DEEPSEEK_MODEL_ID if ds_ok else default_qwen
     req = str(requested or "").strip()
     if req.startswith("models/"):
@@ -528,6 +552,7 @@ def _run_direct_completion(
                 "thinking": str(ds_res.get("thinking") or ""),
                 "tool_calls": ds_res.get("tool_calls") or [],
                 "prompt_tokens": int(ds_res.get("prompt_tokens") or 0),
+                "cached_tokens": int(ds_res.get("cached_tokens") or 0),
                 "completion_tokens": int(ds_res.get("eval_count") or 0),
                 "finish_reason": str(ds_res.get("finish_reason") or ("tool_calls" if ds_res.get("tool_calls") else "stop")),
             }
@@ -615,6 +640,7 @@ def _run_direct_completion(
         "thinking": "".join(t_parts),
         "tool_calls": tcs,
         "prompt_tokens": pt,
+        "cached_tokens": 0,
         "completion_tokens": ct,
         "finish_reason": done_reason,
     }
@@ -758,6 +784,7 @@ def _run_server_agentic_completion(
         "thinking": str(res.get("thinking") or ""),
         "tool_calls": [],
         "prompt_tokens": pt,
+        "cached_tokens": 0,
         "completion_tokens": ct,
         "finish_reason": "stop",
         "tool_rounds": int(res.get("tool_rounds") or 0),
@@ -809,9 +836,10 @@ def _write_sse_frame(handler, payload: dict, event_name: str = "") -> None:
 
 def _handle_models_get(handler, path: str, protocol: str, req_id: str) -> None:
     ds_ok = engine_manager.is_deepseek_healthy(timeout=1.5)
+    ds_locked = bool(engine_manager.is_deepseek_locked() and (engine_manager.is_deepseek_available() or ds_ok))
     ctx_ds = int(engine_manager.detect_hardware_profile()["deepseek_tuning"]["ctx"])
     items: list[dict] = []
-    if ds_ok:
+    if ds_ok or ds_locked:
         items.append({
             "id": engine_manager.DEEPSEEK_MODEL_ID,
             "object": "model",
@@ -820,22 +848,23 @@ def _handle_models_get(handler, path: str, protocol: str, req_id: str) -> None:
             "context_window": ctx_ds,
             "capabilities": ["chat", "tools", "thinking", "responses", "anthropic_messages", "gemini"],
         })
-    try:
-        conn = http.client.HTTPConnection(handler.ollama_host, handler.ollama_port, timeout=3.0)
-        conn.request("GET", "/v1/models")
-        r = conn.getresponse()
-        if r.status == 200:
-            raw = json.loads(r.read().decode("utf-8", "replace"))
-            for m in raw.get("data") or []:
-                if isinstance(m, dict) and m.get("id") and not engine_manager.is_deepseek_model(m["id"]):
-                    items.append({
-                        **m,
-                        "context_window": 65536,
-                        "capabilities": ["chat", "tools", "thinking", "vision", "responses", "anthropic_messages", "gemini"],
-                    })
-        conn.close()
-    except Exception:
-        pass
+    if not ds_locked:
+        try:
+            conn = http.client.HTTPConnection(handler.ollama_host, handler.ollama_port, timeout=3.0)
+            conn.request("GET", "/v1/models")
+            r = conn.getresponse()
+            if r.status == 200:
+                raw = json.loads(r.read().decode("utf-8", "replace"))
+                for m in raw.get("data") or []:
+                    if isinstance(m, dict) and m.get("id") and not engine_manager.is_deepseek_model(m["id"]):
+                        items.append({
+                            **m,
+                            "context_window": 65536,
+                            "capabilities": ["chat", "tools", "thinking", "vision", "responses", "anthropic_messages", "gemini"],
+                        })
+            conn.close()
+        except Exception:
+            pass
 
     if protocol == "gemini":
         if path in ("/v1beta/models", "/v1beta/models/"):
@@ -950,14 +979,21 @@ def _handle_openai_chat(handler, path: str, body: dict, key_info: dict, req_id: 
     }
 
     if is_stream:
-        _begin_sse(handler, resp_hdrs)
+        sse_started = False
         role_sent = False
         streamed_chars = 0
+
+        def _ensure_sse() -> None:
+            nonlocal sse_started
+            if not sse_started:
+                _begin_sse(handler, resp_hdrs)
+                sse_started = True
 
         def _on_delta(cd: str, td: str) -> None:
             nonlocal role_sent, streamed_chars
             if not cd and not td:
                 return
+            _ensure_sse()
             streamed_chars += len(cd)
             delta: dict = {}
             if not role_sent:
@@ -987,6 +1023,7 @@ def _handle_openai_chat(handler, path: str, body: dict, key_info: dict, req_id: 
                     response_format=body.get("response_format"), stop=body.get("stop"), tool_choice=body.get("tool_choice"),
                     on_delta=_on_delta,
                 )
+            _ensure_sse()
             if streamed_chars == 0 and res["content"]:
                 _on_delta(res["content"], "")
             if res["tool_calls"]:
@@ -1023,18 +1060,28 @@ def _handle_openai_chat(handler, path: str, body: dict, key_info: dict, req_id: 
             so = body.get("stream_options")
             if isinstance(so, dict) and so.get("include_usage"):
                 pt, ct = res["prompt_tokens"], res["completion_tokens"]
-                final_chunk["usage"] = {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": pt + ct}
+                cached_pt = int(res.get("cached_tokens") or 0)
+                usage_obj: dict = {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": pt + ct}
+                if cached_pt > 0:
+                    usage_obj["prompt_tokens_details"] = {"cached_tokens": min(cached_pt, pt)}
+                final_chunk["usage"] = usage_obj
             _write_sse_frame(handler, final_chunk)
             handler.wfile.write(b"data: [DONE]\n\n")
             handler.wfile.flush()
             api_keys_engine.record_usage(key_info["id"], res["prompt_tokens"], res["completion_tokens"], model, "openai_chat")
         except Exception as exc:
-            try:
-                _write_sse_frame(handler, _err_payload("openai", getattr(exc, "status", 502), getattr(exc, "message", str(exc)), "api_error"))
-                handler.wfile.write(b"data: [DONE]\n\n")
-                handler.wfile.flush()
-            except OSError:
-                pass
+            err_status = int(getattr(exc, "status", 502) or 502)
+            err_msg = str(getattr(exc, "message", str(exc)))
+            err_type = _classify_upstream_error_type(err_status, err_msg)
+            if not sse_started:
+                send_protocol_error(handler, "openai", err_status, err_msg, err_type, req_id)
+            else:
+                try:
+                    _write_sse_frame(handler, _err_payload("openai", err_status, err_msg, err_type))
+                    handler.wfile.write(b"data: [DONE]\n\n")
+                    handler.wfile.flush()
+                except OSError:
+                    pass
         return
 
     try:
@@ -1046,10 +1093,17 @@ def _handle_openai_chat(handler, path: str, body: dict, key_info: dict, req_id: 
                 response_format=body.get("response_format"), stop=body.get("stop"), tool_choice=body.get("tool_choice"),
             )
     except Exception as exc:
-        send_protocol_error(handler, "openai", getattr(exc, "status", 502), getattr(exc, "message", str(exc)), "api_error", req_id)
+        err_status = int(getattr(exc, "status", 502) or 502)
+        err_msg = str(getattr(exc, "message", str(exc)))
+        err_type = _classify_upstream_error_type(err_status, err_msg)
+        send_protocol_error(handler, "openai", err_status, err_msg, err_type, req_id)
         return
 
     pt, ct = res["prompt_tokens"], res["completion_tokens"]
+    cached_pt = int(res.get("cached_tokens") or 0)
+    usage_obj: dict = {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": pt + ct}
+    if cached_pt > 0:
+        usage_obj["prompt_tokens_details"] = {"cached_tokens": min(cached_pt, pt)}
     resp_hdrs["X-LuuVan-Tool-Rounds"] = str(res.get("tool_rounds", 0))
     if is_legacy:
         payload = {
@@ -1058,7 +1112,7 @@ def _handle_openai_chat(handler, path: str, body: dict, key_info: dict, req_id: 
             "created": now_ts,
             "model": ret_model,
             "choices": [{"text": res["content"], "index": 0, "finish_reason": res["finish_reason"]}],
-            "usage": {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": pt + ct},
+            "usage": usage_obj,
         }
     else:
         msg_obj: dict = {"role": "assistant", "content": res["content"] if res["content"] else (None if res["tool_calls"] else "")}
@@ -1079,7 +1133,7 @@ def _handle_openai_chat(handler, path: str, body: dict, key_info: dict, req_id: 
             "created": now_ts,
             "model": ret_model,
             "choices": [{"index": 0, "message": msg_obj, "finish_reason": res["finish_reason"]}],
-            "usage": {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": pt + ct},
+            "usage": usage_obj,
         }
     api_keys_engine.record_usage(key_info["id"], pt, ct, model, "openai_chat")
     handler._send_json(200, payload, is_v1=True, extra_headers=resp_hdrs)

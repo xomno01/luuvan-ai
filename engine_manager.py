@@ -23,6 +23,8 @@ DEEPSEEK_HOST = os.environ.get("LUUVAN_DEEPSEEK_HOST", "127.0.0.1").strip() or "
 DEEPSEEK_PORT = int(os.environ.get("LUUVAN_DEEPSEEK_PORT", "11436") or 11436)
 DEEPSEEK_SHARD_NAME = "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00001-of-00007.gguf"
 DEEPSEEK_SHARD_GLOB = "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-*-of-00007.gguf"
+DEEPSEEK_LORA_NAME = "DeepSeek-V4.1-Flash-1214-Uncensored-LoRA.gguf"
+DEEPSEEK_LORA_SCALE = os.environ.get("LUUVAN_DEEPSEEK_LORA_SCALE", "2.0").strip() or "2.0"
 DEEPSEEK_LOG = Path(
     os.environ.get("LUUVAN_DEEPSEEK_LOG")
     or ("/mnt/local-scratch/ds41_server.log" if Path("/mnt/local-scratch").is_dir() else "/content/ds41_server.log")
@@ -74,6 +76,25 @@ def resolve_deepseek_mmproj() -> Path | None:
         cand = model_path.parent / name
         if cand.is_file():
             return cand
+    return None
+
+
+def resolve_deepseek_lora() -> tuple[Path, str] | None:
+    """Locate Uncensored LoRA GGUF adapter beside DeepSeek shards unless explicitly disabled."""
+    if os.environ.get("LUUVAN_DISABLE_DEEPSEEK_LORA", "").strip().lower() in ("1", "true", "yes"):
+        return None
+    env_lora = (os.environ.get("LUUVAN_DEEPSEEK_LORA") or "").strip()
+    _, _, model_path = resolve_deepseek_paths()
+    cands = ([Path(env_lora)] if env_lora else []) + [
+        model_path.parent / DEEPSEEK_LORA_NAME,
+        model_path.parent / "lora" / DEEPSEEK_LORA_NAME,
+    ]
+    for cand in cands:
+        try:
+            if cand.is_file() and cand.stat().st_size > 1_000_000:
+                return cand, DEEPSEEK_LORA_SCALE
+        except OSError:
+            continue
     return None
 
 
@@ -299,6 +320,11 @@ def _write_engine_state(patch: dict, qwen_model: str = DEFAULT_QWEN_MODEL) -> di
         return dict(cur)
 
 
+def is_deepseek_locked() -> bool:
+    """Return True when deployment locks inference to DeepSeek-V4.1 (unless explicitly unlocked)."""
+    return os.environ.get("LUUVAN_LOCK_DEEPSEEK", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
 def is_deepseek_model(model_name: str | None) -> bool:
     """Return True if the selected model ID refers to the DeepSeek-V4.1 llama-server engine."""
     low = str(model_name or "").strip().lower()
@@ -490,6 +516,8 @@ def get_engine_status(
     hw = detect_hardware_profile()
     ds_avail = is_deepseek_available()
     ds_ok = is_deepseek_healthy(timeout=1.5) if ds_avail else False
+    ds_locked = bool(is_deepseek_locked() and (ds_avail or ds_ok))
+    lora_info = resolve_deepseek_lora()
     ps_models = _probe_ollama_ps(ollama_host, ollama_port, timeout=1.5)
     vram_mb = _read_vram_used_mb()
 
@@ -499,7 +527,7 @@ def get_engine_status(
     if st.get("state") == "switching" and not is_switching:
         st = _write_engine_state(
             {
-                "engine": "deepseek" if ds_ok else "ollama",
+                "engine": "deepseek" if (ds_ok or ds_locked) else "ollama",
                 "state": "error",
                 "phase": "Chuyển engine quá thời gian chờ",
                 "error": "Quá trình chuyển engine trước đó không hoàn tất kịp thời.",
@@ -507,9 +535,9 @@ def get_engine_status(
             default_model,
         )
 
-    active_engine = st.get("engine") or "ollama"
+    active_engine = st.get("engine") or ("deepseek" if ds_locked else "ollama")
     if not is_switching:
-        if ds_ok:
+        if ds_ok or ds_locked:
             active_engine = "deepseek"
         elif any(default_model.split(":")[0].lower() in str(m.get("name", "")).lower() for m in ps_models):
             active_engine = "ollama"
@@ -527,6 +555,9 @@ def get_engine_status(
         "model_id": DEEPSEEK_MODEL_ID if active_engine == "deepseek" else default_model,
         "deepseek_available": ds_avail,
         "deepseek_healthy": ds_ok,
+        "deepseek_locked": ds_locked,
+        "deepseek_lora": lora_info[0].name if lora_info else "",
+        "deepseek_lora_scale": lora_info[1] if lora_info else "",
         "deepseek_model_id": DEEPSEEK_MODEL_ID,
         "deepseek_display_name": DEEPSEEK_DISPLAY_NAME,
         "qwen_model_id": default_model,
@@ -604,6 +635,10 @@ def _run_switch_to_deepseek(ollama_host: str, ollama_port: int, qwen_model: str)
         mmproj_path = resolve_deepseek_mmproj()
         if mmproj_path is not None:
             cmd.extend(["--mmproj", str(mmproj_path)])
+        lora_info = resolve_deepseek_lora()
+        if lora_info is not None:
+            lora_path, lora_scale = lora_info
+            cmd.extend(["--lora-scaled", f"{lora_path}:{lora_scale}"])
         DEEPSEEK_LOG.parent.mkdir(parents=True, exist_ok=True)
         with open(DEEPSEEK_LOG, "wb") as lf:
             proc = subprocess.Popen(
@@ -764,6 +799,14 @@ def switch_engine(
         return {"ok": False, "status": 400, "error": f"Engine không hợp lệ: {target}. Chỉ hỗ trợ 'ollama' hoặc 'deepseek'."}
 
     cur = get_engine_status(ollama_host, ollama_port, qwen_model)
+    if clean == "ollama" and cur.get("deepseek_locked"):
+        return {
+            "ok": False,
+            "status": 403,
+            "locked": True,
+            "error": "Hệ thống đang khóa cố định ở DeepSeek-V4.1-Flash để giữ nóng VRAM (Qwen 4 vẫn được giữ nguyên trên ổ đĩa).",
+            "engine_status": cur,
+        }
     if cur["state"] == "switching":
         return {"ok": False, "status": 409, "error": "Đang có tiến trình chuyển đổi engine chạy nền, vui lòng chờ hoàn tất.", "engine_status": cur}
 
@@ -961,6 +1004,7 @@ def stream_deepseek_chat(
     thinking_parts: list[str] = []
     tc_accum: dict[int, dict] = {}
     prompt_tokens = 0
+    cached_tokens = 0
     eval_count = 0
     eval_duration_ns = 0
     finish_reason = ""
@@ -996,15 +1040,22 @@ def stream_deepseek_chat(
 
             usage = chunk.get("usage")
             if isinstance(usage, dict):
-                if usage.get("prompt_tokens"):
-                    prompt_tokens = int(usage.get("prompt_tokens") or 0)
-                if usage.get("completion_tokens"):
-                    eval_count = int(usage.get("completion_tokens") or 0)
+                if usage.get("prompt_tokens") is not None:
+                    prompt_tokens = max(prompt_tokens, int(usage.get("prompt_tokens") or 0))
+                if usage.get("completion_tokens") is not None:
+                    eval_count = max(eval_count, int(usage.get("completion_tokens") or 0))
+                ptd = usage.get("prompt_tokens_details")
+                if isinstance(ptd, dict) and ptd.get("cached_tokens") is not None:
+                    cached_tokens = max(cached_tokens, int(ptd.get("cached_tokens") or 0))
             timings = chunk.get("timings")
             if isinstance(timings, dict):
-                if timings.get("prompt_n"):
-                    prompt_tokens = int(timings.get("prompt_n") or 0)
-                if timings.get("predicted_n"):
+                t_cache = int(timings.get("cache_n") or 0)
+                t_prompt = int(timings.get("prompt_n") or 0)
+                if t_cache > 0:
+                    cached_tokens = max(cached_tokens, t_cache)
+                if t_cache + t_prompt > 0:
+                    prompt_tokens = max(prompt_tokens, t_cache + t_prompt)
+                if timings.get("predicted_n") and eval_count <= 0:
                     eval_count = int(timings.get("predicted_n") or 0)
                 if timings.get("predicted_ms"):
                     eval_duration_ns = int(float(timings["predicted_ms"]) * 1_000_000)
@@ -1081,6 +1132,7 @@ def stream_deepseek_chat(
         "thinking": "".join(thinking_parts),
         "tool_calls": tool_calls,
         "prompt_tokens": prompt_tokens,
+        "cached_tokens": cached_tokens,
         "eval_count": eval_count,
         "eval_duration": eval_duration_ns,
         "finish_reason": finish_reason or ("tool_calls" if tool_calls else "stop"),

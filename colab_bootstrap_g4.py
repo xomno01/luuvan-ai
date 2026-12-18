@@ -15,6 +15,9 @@ DEEPSEEK_REPO = "AtomicChat/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF"
 DEEPSEEK_SUBDIR = "IQ2_XXS-Engram-Q3_K"
 DEEPSEEK_PREFIX = "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K"
 DEEPSEEK_PATTERN = f"{DEEPSEEK_PREFIX}-*-of-00007.gguf"
+DEEPSEEK_LORA_REPO = "AtomicChat/DeepSeek-V4.1-Flash-1214-Uncensored-GSQ-RCO-GGUF"
+DEEPSEEK_LORA_REL = "lora/DeepSeek-V4.1-Flash-1214-Uncensored-LoRA.gguf"
+DEEPSEEK_LORA_NAME = "DeepSeek-V4.1-Flash-1214-Uncensored-LoRA.gguf"
 QWEN_MODEL_FULL = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q8_K_XL"
 QWEN_MODEL_G4 = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q4_K_XL"
 QWEN_MODEL_L4 = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q2_K_XL"
@@ -250,6 +253,19 @@ def _fetch_expected_shard_sizes() -> dict[str, int]:
         return {}
 
 
+def _hf_fast_env() -> dict:
+    """Build HuggingFace download environment with Xet/transfer acceleration."""
+    env = os.environ.copy()
+    env["HF_XET_HIGH_PERFORMANCE"] = "1"
+    env["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
+    if Path("/dev/shm").is_dir() and (shutil.disk_usage("/dev/shm").free / (1024**3)) >= 8:
+        xet_dir = Path("/dev/shm/xet_cache")
+        xet_dir.mkdir(parents=True, exist_ok=True)
+        env["HF_XET_CACHE"] = str(xet_dir)
+        env["HF_XET_CHUNK_CACHE_SIZE_BYTES"] = "2147483648"
+    return env
+
+
 def ensure_deepseek_shards(base: Path) -> Path:
     ds_dir = base / "deepseek-v41"
     ds_dir.mkdir(parents=True, exist_ok=True)
@@ -271,14 +287,7 @@ def ensure_deepseek_shards(base: Path) -> Path:
         return ds_dir
 
     _run(["python3", "-m", "pip", "install", "-q", "--upgrade", "huggingface_hub", "hf_transfer"])
-    env = os.environ.copy()
-    env["HF_XET_HIGH_PERFORMANCE"] = "1"
-    env["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
-    if Path("/dev/shm").is_dir() and (shutil.disk_usage("/dev/shm").free / (1024**3)) >= 8:
-        xet_dir = Path("/dev/shm/xet_cache")
-        xet_dir.mkdir(parents=True, exist_ok=True)
-        env["HF_XET_CACHE"] = str(xet_dir)
-        env["HF_XET_CHUNK_CACHE_SIZE_BYTES"] = "2147483648"
+    env = _hf_fast_env()
 
     for idx in range(1, 8):
         fname = f"{DEEPSEEK_PREFIX}-{idx:05d}-of-00007.gguf"
@@ -311,6 +320,53 @@ def ensure_deepseek_shards(base: Path) -> Path:
         raise RuntimeError(f"Expected 7 DeepSeek shards in {ds_dir}, got {len(shards)}")
     print(f"DEEPSEEK_SHARDS_READY: {len(shards)} shards in {ds_dir}", flush=True)
     return ds_dir
+
+
+def _fetch_expected_lora_size() -> int:
+    """Query HuggingFace API for the exact byte size of DeepSeek-V4.1 Uncensored LoRA GGUF."""
+    api_url = f"https://huggingface.co/api/models/{DEEPSEEK_LORA_REPO}?blobs=true"
+    req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        data = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8"))
+        for item in data.get("siblings") or []:
+            if str(item.get("rfilename") or "") == DEEPSEEK_LORA_REL:
+                return int(item.get("size") or 0)
+    except Exception:
+        pass
+    return 0
+
+
+def ensure_deepseek_lora(ds_dir: Path) -> Path:
+    """Download DeepSeek-V4.1-Flash-1214 Uncensored rank-1 LoRA (~428 MB) alongside base shards."""
+    ds_dir.mkdir(parents=True, exist_ok=True)
+    final_fp = ds_dir / DEEPSEEK_LORA_NAME
+    exp_sz = _fetch_expected_lora_size()
+
+    def _lora_ok(fp: Path) -> bool:
+        if not fp.is_file():
+            return False
+        return fp.stat().st_size == exp_sz if exp_sz > 0 else fp.stat().st_size > 100_000_000
+
+    if _lora_ok(final_fp):
+        print(f"DEEPSEEK_LORA_PRESENT: {final_fp} ({final_fp.stat().st_size} bytes)", flush=True)
+        return final_fp
+
+    _run(["python3", "-m", "pip", "install", "-q", "--upgrade", "huggingface_hub", "hf_transfer"])
+    env = _hf_fast_env()
+    dl_code = (
+        "from huggingface_hub import hf_hub_download; "
+        f"p = hf_hub_download(repo_id={DEEPSEEK_LORA_REPO!r}, filename={DEEPSEEK_LORA_REL!r}, local_dir={str(ds_dir)!r}); "
+        "print('DL_LORA_OK:', p, flush=True)"
+    )
+    _run(["python3", "-c", dl_code], env=env)
+    nested_fp = ds_dir / DEEPSEEK_LORA_REL
+    if nested_fp.is_file() and not _lora_ok(final_fp):
+        os.replace(nested_fp, final_fp)
+    if not _lora_ok(final_fp):
+        actual = final_fp.stat().st_size if final_fp.is_file() else -1
+        raise RuntimeError(f"Uncensored LoRA missing or size mismatch: actual={actual} expected={exp_sz} at {final_fp}")
+    print(f"DEEPSEEK_LORA_READY: {final_fp} ({final_fp.stat().st_size} bytes)", flush=True)
+    return final_fp
 
 
 def main() -> int:
@@ -355,7 +411,8 @@ def main() -> int:
     ensure_ollama_and_deps(qwen_model, ollama_models_dir, ollama_ctx, ollama_parallel)
     if use_deepseek:
         ensure_llama_cpp(base)
-        ensure_deepseek_shards(base)
+        ds_dir = ensure_deepseek_shards(base)
+        ensure_deepseek_lora(ds_dir)
 
     if args.start:
         start_py = Path("/content/luuvan-ai/colab_start_luuvan.py")

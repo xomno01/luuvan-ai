@@ -207,24 +207,28 @@
     const active = st.active_engine || "ollama";
     const switching = st.state === "switching";
     const dsAvail = Boolean(st.deepseek_available);
+    const locked = Boolean(st.deepseek_locked);
 
     if (els.switchGroup) {
       els.switchGroup.hidden = false;
     }
     if (els.btnQwen) {
-      const qActive = active === "ollama" && !switching;
+      els.btnQwen.hidden = locked;
+      const qActive = !locked && active === "ollama" && !switching;
       els.btnQwen.classList.toggle("is-active", qActive);
       els.btnQwen.setAttribute("aria-pressed", String(qActive));
-      els.btnQwen.disabled = switching;
+      els.btnQwen.disabled = locked || switching;
     }
     if (els.btnDeepSeek) {
-      const dActive = active === "deepseek" && !switching;
+      const dActive = locked || (active === "deepseek" && !switching);
       els.btnDeepSeek.classList.toggle("is-active", dActive);
       els.btnDeepSeek.setAttribute("aria-pressed", String(dActive));
-      els.btnDeepSeek.disabled = switching || !dsAvail;
-      els.btnDeepSeek.title = dsAvail
-        ? "Chuyển GPU sang DeepSeek-V4.1-Flash 748B Uncensored (~2-3 phút nạp)"
-        : "Chưa phát hiện trọng số DeepSeek-V4.1 trên /mnt/local-scratch";
+      els.btnDeepSeek.disabled = locked || switching || !dsAvail;
+      els.btnDeepSeek.title = locked
+        ? "Khóa cố định DeepSeek-V4.1-Flash trên GPU để giữ nóng VRAM"
+        : dsAvail
+          ? "Chuyển GPU sang DeepSeek-V4.1-Flash 748B Uncensored (~2-3 phút nạp)"
+          : "Chưa phát hiện trọng số DeepSeek-V4.1 trên /mnt/local-scratch";
     }
 
     if (els.banner) {
@@ -289,6 +293,10 @@
   async function requestSwitch(targetEngine) {
     const target = targetEngine === "deepseek" ? "deepseek" : "ollama";
     const cur = localState.engineStatus;
+    if (cur && cur.deepseek_locked && target !== "deepseek") {
+      showToast("Hệ thống đang khóa cố định ở DeepSeek V4.1 để giữ nóng VRAM.", "info");
+      return;
+    }
     if (cur && cur.state === "switching") {
       showToast("Hệ thống đang chuyển engine, vui lòng đợi hoàn tất.", "info");
       return;

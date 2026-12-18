@@ -340,11 +340,6 @@ def handle_studio_get(handler, path: str, raw_query: str) -> bool:
         handler._send_json(200, {"ok": True, **api_keys_engine.list_keys_summary()})
         return True
 
-    if len(parts) == 3 and parts[0] == "api" and parts[1] == "keys":
-        res = api_keys_engine.revoke_key(parts[2])
-        handler._send_json(200 if res.get("ok") else 404, res)
-        return True
-
     if sp := _session_path(path):
         sid, tail = sp
         if tail == ["context"]:
